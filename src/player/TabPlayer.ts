@@ -174,6 +174,12 @@ export class TabPlayer {
     // readable instead of arriving later on the `error` event.
     const score = parseScore(bytes, this.api.settings, fileName);
     this.api.stop();
+    // The old loop refers to the previous score's ticks and beats; drop it in
+    // alphaTab too, not just in our state (a stale highlight throws on re-render).
+    this.api.isLooping = false;
+    this.api.playbackRange = null;
+    this.clearHighlight(score);
+    this.barTicks = [];
     this.score = score;
     this.applyStandardNotation(score, this.state.showStandardNotation);
     const visible = [0];
@@ -257,8 +263,21 @@ export class TabPlayer {
   clearLoop(): void {
     this.api.isLooping = false;
     this.api.playbackRange = null;
-    this.api.clearPlaybackRangeHighlight();
+    this.clearHighlight(this.score);
     this.setState({ loop: null, loopEnabled: false, pickingLoop: false, pendingLoopStart: null });
+  }
+
+  /**
+   * alphaTab 1.9's clearPlaybackRangeHighlight() hides the highlight but keeps
+   * the selected beats internally and redraws them after the next render. After
+   * a new score is loaded those beats no longer exist and the redraw throws.
+   * Highlighting a single beat replaces the stored selection with one that
+   * draws nothing (alphaTab skips start === end).
+   */
+  private clearHighlight(score: model.Score | null): void {
+    const beat = score?.tracks[0]?.staves[0]?.bars[0]?.voices[0]?.beats[0];
+    if (beat) this.api.highlightPlaybackRange(beat, beat);
+    else this.api.clearPlaybackRangeHighlight();
   }
 
   /** Arm/disarm click-to-set: the next two clicked bars become the loop. */
