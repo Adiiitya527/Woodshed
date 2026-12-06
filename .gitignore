@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Copied from node_modules by @coderline/alphatab-vite at dev/build start
+public/font/
+public/soundfont/

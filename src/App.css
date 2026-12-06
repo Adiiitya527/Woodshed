@@ -1,0 +1,60 @@
+.app {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-header {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--accent);
+}
+
+.score-title {
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.error-banner {
+  padding: 0.5rem 1rem;
+  background: #fdecea;
+  color: var(--error);
+  border-bottom: 1px solid #f5c2bd;
+}
+
+/* The element alphaTab scrolls during playback (player.scrollElement). */
+.score-scroll {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  background: #fff;
+}
+
+/* alphaTab cursor and highlight colours. */
+.at-cursor-bar {
+  background: rgba(255, 242, 0, 0.25);
+}
+.at-cursor-beat {
+  background: var(--accent);
+  width: 3px;
+}
+.at-highlight * {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.at-selection div {
+  background: rgba(181, 83, 42, 0.15);
+}

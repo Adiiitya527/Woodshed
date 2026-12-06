@@ -52,6 +52,22 @@ export function barRangeToTicks(range: BarRange, bars: readonly BarTicks[]): Tic
 }
 
 /**
+ * 1-based bar number containing `tick` (binary search; bars must be sorted by
+ * start). Ticks before the first bar give 1, after the last bar give the last.
+ */
+export function barAtTick(tick: number, bars: readonly BarTicks[]): number {
+  if (bars.length === 0) return 0;
+  let lo = 0;
+  let hi = bars.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (bars[mid]!.start <= tick) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
+
+/**
  * Click-to-set: the first click picks a single bar, the second click extends
  * the loop to the clicked bar, the third click starts a new selection.
  * `pendingStart` is the bar from the first click, or null.

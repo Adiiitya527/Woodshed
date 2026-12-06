@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barRangeToTicks, nextClickSelection, validateBarRange } from './loop';
+import { barAtTick, barRangeToTicks, nextClickSelection, validateBarRange } from './loop';
 
 describe('validateBarRange', () => {
   it('accepts a range inside the score', () => {
@@ -50,6 +50,27 @@ describe('barRangeToTicks', () => {
 
   it('throws for bars that do not exist', () => {
     expect(() => barRangeToTicks({ startBar: 2, endBar: 4 }, bars)).toThrow(RangeError);
+  });
+});
+
+describe('barAtTick', () => {
+  const bars = [
+    { start: 0, end: 3840 },
+    { start: 3840, end: 7680 },
+    { start: 7680, end: 11520 },
+  ];
+
+  it('finds the bar containing a tick', () => {
+    expect(barAtTick(0, bars)).toBe(1);
+    expect(barAtTick(3839, bars)).toBe(1);
+    expect(barAtTick(3840, bars)).toBe(2);
+    expect(barAtTick(9000, bars)).toBe(3);
+  });
+
+  it('clamps outside the score', () => {
+    expect(barAtTick(-5, bars)).toBe(1);
+    expect(barAtTick(99999, bars)).toBe(3);
+    expect(barAtTick(10, [])).toBe(0);
   });
 });
 

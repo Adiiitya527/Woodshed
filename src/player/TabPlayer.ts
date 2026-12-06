@@ -1,0 +1,445 @@
+import {
+  AlphaTabApi,
+  LogLevel,
+  PlayerMode,
+  ScrollMode,
+  synth,
+  type model,
+} from '@coderline/alphatab';
+import { parseScore, ScoreLoadError } from './fileLoad';
+import {
+  barAtTick,
+  barRangeToTicks,
+  nextClickSelection,
+  validateBarRange,
+  type BarRange,
+  type BarTicks,
+} from './loop';
+import { clampSpeed } from './speed';
+
+export interface TrackInfo {
+  index: number;
+  name: string;
+  visible: boolean;
+  mute: boolean;
+  solo: boolean;
+  /** Multiplier on the track's own volume, 0..1. */
+  volume: number;
+}
+
+export interface TabPlayerState {
+  status: 'empty' | 'loading' | 'ready' | 'error';
+  error: string | null;
+  fileName: string | null;
+  title: string;
+  artist: string;
+  /** SoundFont + MIDI loaded; play is possible. */
+  playerReady: boolean;
+  soundFontProgress: number;
+  isPlaying: boolean;
+  /** Milliseconds in score time (alphaTab's time axis). */
+  currentTime: number;
+  endTime: number;
+  /** 1-based; 0 when nothing is loaded. */
+  currentBar: number;
+  barCount: number;
+  tracks: TrackInfo[];
+  speed: number;
+  loop: BarRange | null;
+  loopEnabled: boolean;
+  /** Click-to-set loop mode is armed. */
+  pickingLoop: boolean;
+  /** First bar clicked in click-to-set mode, waiting for the second click. */
+  pendingLoopStart: number | null;
+  autoScroll: boolean;
+  metronome: boolean;
+  countIn: boolean;
+  showStandardNotation: boolean;
+}
+
+export const INITIAL_STATE: TabPlayerState = {
+  status: 'empty',
+  error: null,
+  fileName: null,
+  title: '',
+  artist: '',
+  playerReady: false,
+  soundFontProgress: 0,
+  isPlaying: false,
+  currentTime: 0,
+  endTime: 0,
+  currentBar: 0,
+  barCount: 0,
+  tracks: [],
+  speed: 1,
+  loop: null,
+  loopEnabled: false,
+  pickingLoop: false,
+  pendingLoopStart: null,
+  autoScroll: true,
+  metronome: false,
+  countIn: false,
+  showStandardNotation: true,
+};
+
+/** Volume used for the metronome and count-in clicks when enabled (0..1). */
+const CLICK_VOLUME = 1;
+
+/**
+ * Framework-free wrapper around alphaTab's AlphaTabApi. Owns the API instance,
+ * keeps a plain state snapshot and notifies subscribers when it changes.
+ * React reads it through `useSyncExternalStore`; later stages (fretboard, mic
+ * feedback) can subscribe to `onActiveBeats` without touching the UI.
+ */
+export class TabPlayer {
+  private readonly api: AlphaTabApi;
+  private state: TabPlayerState = INITIAL_STATE;
+  private readonly listeners = new Set<() => void>();
+  private readonly beatListeners = new Set<(beats: model.Beat[]) => void>();
+  private barTicks: BarTicks[] = [];
+  private score: model.Score | null = null;
+
+  constructor(renderElement: HTMLElement, scrollElement: HTMLElement) {
+    const base = import.meta.env.BASE_URL;
+    this.api = new AlphaTabApi(renderElement, {
+      core: {
+        fontDirectory: `${base}font/`,
+        logLevel: import.meta.env.DEV ? LogLevel.Info : LogLevel.Warning,
+      },
+      player: {
+        playerMode: PlayerMode.EnabledSynthesizer,
+        soundFont: `${base}soundfont/sonivox.sf2`,
+        scrollElement,
+        scrollMode: ScrollMode.Continuous,
+        enableSeekToClick: true,
+        // Both default to true in 1.9: drag-select would overwrite our loop and a
+        // plain click would clear it. The loop is managed by this class instead.
+        enablePlaybackRangeSelection: false,
+        resetPlaybackRangeOnClick: false,
+      },
+    });
+    this.wireEvents();
+  }
+
+  // ---- subscription (useSyncExternalStore contract) ----
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getState = (): TabPlayerState => this.state;
+
+  /** Beats currently sounding, for later stages (fretboard highlight, mic feedback). */
+  onActiveBeats(listener: (beats: model.Beat[]) => void): () => void {
+    this.beatListeners.add(listener);
+    return () => this.beatListeners.delete(listener);
+  }
+
+  private setState(patch: Partial<TabPlayerState>): void {
+    this.state = { ...this.state, ...patch };
+    for (const l of this.listeners) l();
+  }
+
+  // ---- loading ----
+
+  async loadFile(file: File): Promise<void> {
+    this.setState({ status: 'loading', error: null });
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      this.loadBytes(bytes, file.name);
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  async loadUrl(url: string, fileName: string): Promise<void> {
+    this.setState({ status: 'loading', error: null });
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new ScoreLoadError(`Couldn't download ${fileName} (HTTP ${res.status}).`);
+      this.loadBytes(new Uint8Array(await res.arrayBuffer()), fileName);
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  private loadBytes(bytes: Uint8Array, fileName: string): void {
+    // Parse ourselves rather than via api.load(), so errors are synchronous and
+    // readable instead of arriving later on the `error` event.
+    const score = parseScore(bytes, this.api.settings, fileName);
+    this.api.stop();
+    this.score = score;
+    this.applyStandardNotation(score, this.state.showStandardNotation);
+    const visible = [0];
+    this.api.renderScore(score, visible);
+    this.setState({
+      status: 'ready',
+      error: null,
+      fileName,
+      title: score.title || fileName,
+      artist: score.artist,
+      playerReady: false,
+      isPlaying: false,
+      currentTime: 0,
+      currentBar: 1,
+      barCount: score.masterBars.length,
+      tracks: score.tracks.map((t) => ({
+        index: t.index,
+        name: t.name || `Track ${t.index + 1}`,
+        visible: visible.includes(t.index),
+        mute: t.playbackInfo.isMute,
+        solo: t.playbackInfo.isSolo,
+        volume: 1,
+      })),
+      loop: null,
+      loopEnabled: false,
+      pickingLoop: false,
+      pendingLoopStart: null,
+    });
+  }
+
+  private fail(err: unknown): void {
+    const message =
+      err instanceof ScoreLoadError
+        ? err.message
+        : `Couldn't load the file: ${err instanceof Error ? err.message : String(err)}`;
+    // Keep showing the previous score (if any); just report the error.
+    this.setState({ status: this.score ? 'ready' : 'error', error: message });
+  }
+
+  dismissError(): void {
+    this.setState({ error: null, status: this.score ? 'ready' : 'empty' });
+  }
+
+  // ---- transport ----
+
+  playPause(): void {
+    this.api.playPause();
+  }
+
+  stop(): void {
+    this.api.stop();
+  }
+
+  /** Seek in milliseconds of score time. */
+  seek(ms: number): void {
+    this.api.timePosition = Math.max(0, Math.min(ms, this.state.endTime));
+  }
+
+  setSpeed(value: number): void {
+    const speed = clampSpeed(value);
+    this.api.playbackSpeed = speed;
+    this.setState({ speed });
+  }
+
+  // ---- loop ----
+
+  /** Returns an error message, or null on success. */
+  setLoop(startBar: number, endBar: number): string | null {
+    const result = validateBarRange(startBar, endBar, this.barTicks.length);
+    if (!result.ok) return result.error;
+    this.applyLoop(result.range, true);
+    this.setState({ pickingLoop: false, pendingLoopStart: null });
+    return null;
+  }
+
+  setLoopEnabled(enabled: boolean): void {
+    if (!this.state.loop) return;
+    this.applyLoop(this.state.loop, enabled);
+  }
+
+  clearLoop(): void {
+    this.api.isLooping = false;
+    this.api.playbackRange = null;
+    this.api.clearPlaybackRangeHighlight();
+    this.setState({ loop: null, loopEnabled: false, pickingLoop: false, pendingLoopStart: null });
+  }
+
+  /** Arm/disarm click-to-set: the next two clicked bars become the loop. */
+  setPickingLoop(picking: boolean): void {
+    this.setState({ pickingLoop: picking, pendingLoopStart: null });
+  }
+
+  private applyLoop(range: BarRange, enabled: boolean): void {
+    const ticks = barRangeToTicks(range, this.barTicks);
+    // With a range but no looping, alphaTab stops at the range end, which is
+    // surprising; so a disabled loop clears the range and only keeps the highlight.
+    this.api.playbackRange = enabled ? ticks : null;
+    this.api.isLooping = enabled;
+    this.highlightBars(range);
+    this.setState({ loop: range, loopEnabled: enabled });
+    // If the cursor is outside the new loop, jump to its start so playback loops right away.
+    if (enabled) {
+      const tick = this.api.tickPosition;
+      if (tick < ticks.startTick || tick >= ticks.endTick) this.api.tickPosition = ticks.startTick;
+    }
+  }
+
+  private highlightBars(range: BarRange): void {
+    const staff = this.score?.tracks[this.firstVisibleTrack()]?.staves[0];
+    const startBeats = staff?.bars[range.startBar - 1]?.voices[0]?.beats;
+    const endBeats = staff?.bars[range.endBar - 1]?.voices[0]?.beats;
+    const first = startBeats?.[0];
+    const last = endBeats?.[endBeats.length - 1];
+    if (first && last) this.api.highlightPlaybackRange(first, last);
+  }
+
+  private firstVisibleTrack(): number {
+    return this.state.tracks.find((t) => t.visible)?.index ?? 0;
+  }
+
+  // ---- tracks ----
+
+  setTrackMute(index: number, mute: boolean): void {
+    const track = this.score?.tracks[index];
+    if (!track) return;
+    this.api.changeTrackMute([track], mute);
+    this.patchTrack(index, { mute });
+  }
+
+  setTrackSolo(index: number, solo: boolean): void {
+    const track = this.score?.tracks[index];
+    if (!track) return;
+    this.api.changeTrackSolo([track], solo);
+    this.patchTrack(index, { solo });
+  }
+
+  setTrackVolume(index: number, volume: number): void {
+    const track = this.score?.tracks[index];
+    if (!track) return;
+    const v = Math.max(0, Math.min(1, volume));
+    this.api.changeTrackVolume([track], v);
+    this.patchTrack(index, { volume: v });
+  }
+
+  /** Show or hide a track in the notation. At least one track stays visible. */
+  setTrackVisible(index: number, visible: boolean): void {
+    if (!this.score) return;
+    const tracks = this.state.tracks.map((t) => (t.index === index ? { ...t, visible } : t));
+    const shown = tracks.filter((t) => t.visible);
+    if (shown.length === 0) return;
+    this.setState({ tracks });
+    this.api.renderTracks(shown.map((t) => this.score!.tracks[t.index]!));
+  }
+
+  private patchTrack(index: number, patch: Partial<TrackInfo>): void {
+    this.setState({
+      tracks: this.state.tracks.map((t) => (t.index === index ? { ...t, ...patch } : t)),
+    });
+  }
+
+  // ---- view and practice options ----
+
+  setAutoScroll(on: boolean): void {
+    this.api.settings.player.scrollMode = on ? ScrollMode.Continuous : ScrollMode.Off;
+    this.api.updateSettings();
+    this.setState({ autoScroll: on });
+  }
+
+  setMetronome(on: boolean): void {
+    this.api.metronomeVolume = on ? CLICK_VOLUME : 0;
+    this.setState({ metronome: on });
+  }
+
+  setCountIn(on: boolean): void {
+    this.api.countInVolume = on ? CLICK_VOLUME : 0;
+    this.setState({ countIn: on });
+  }
+
+  setShowStandardNotation(on: boolean): void {
+    this.setState({ showStandardNotation: on });
+    if (!this.score) return;
+    this.applyStandardNotation(this.score, on);
+    this.api.render();
+  }
+
+  /** Toggles standard notation only on staves that also show tab, so no staff goes blank. */
+  private applyStandardNotation(score: model.Score, on: boolean): void {
+    for (const track of score.tracks) {
+      for (const staff of track.staves) {
+        if (staff.showTablature) staff.showStandardNotation = on;
+      }
+    }
+  }
+
+  destroy(): void {
+    this.listeners.clear();
+    this.beatListeners.clear();
+    this.api.destroy();
+  }
+
+  // ---- alphaTab events ----
+
+  private wireEvents(): void {
+    const api = this.api;
+
+    api.error.on((err) => {
+      this.setState({ error: `alphaTab error: ${err.message}` });
+    });
+
+    api.soundFontLoad.on((e) => {
+      this.setState({ soundFontProgress: e.total > 0 ? e.loaded / e.total : 0 });
+    });
+
+    api.scoreLoaded.on((score) => {
+      this.score = score;
+    });
+
+    api.renderFinished.on(() => {
+      // The tick cache exists once the MIDI is generated for the current score.
+      this.refreshBarTicks();
+    });
+
+    api.playerReady.on(() => {
+      this.refreshBarTicks();
+      // Speed and clicks are player settings; re-apply them for the new song.
+      api.playbackSpeed = this.state.speed;
+      api.metronomeVolume = this.state.metronome ? CLICK_VOLUME : 0;
+      api.countInVolume = this.state.countIn ? CLICK_VOLUME : 0;
+      this.setState({ playerReady: true, soundFontProgress: 1 });
+    });
+
+    api.playerStateChanged.on((e) => {
+      this.setState({ isPlaying: e.state === synth.PlayerState.Playing });
+    });
+
+    api.playerPositionChanged.on((e) => {
+      const currentBar = barAtTick(e.currentTick, this.barTicks);
+      // Position events arrive every ~10 ms; only re-render React when the
+      // displayed value (tenths of a second) or the bar changes.
+      const changed =
+        Math.floor(e.currentTime / 100) !== Math.floor(this.state.currentTime / 100) ||
+        e.endTime !== this.state.endTime ||
+        currentBar !== this.state.currentBar;
+      if (changed) this.setState({ currentTime: e.currentTime, endTime: e.endTime, currentBar });
+    });
+
+    api.activeBeatsChanged.on((e) => {
+      for (const l of this.beatListeners) l(e.activeBeats);
+    });
+
+    api.beatMouseDown.on((beat) => {
+      if (!this.state.pickingLoop) return;
+      const bar = beat.voice.bar.index + 1;
+      const next = nextClickSelection(this.state.pendingLoopStart, bar);
+      this.applyLoop(next.range, true);
+      this.setState({
+        pendingLoopStart: next.pendingStart,
+        pickingLoop: next.pendingStart !== null,
+      });
+    });
+  }
+
+  private refreshBarTicks(): void {
+    const cache = this.api.tickCache;
+    const score = this.score;
+    if (!cache || !score) return;
+    // getMasterBar returns the first time a bar is played; with repeats a loop
+    // covers that first pass.
+    this.barTicks = score.masterBars.map((mb) => {
+      const lookup = cache.getMasterBar(mb);
+      return { start: lookup.start, end: lookup.end };
+    });
+  }
+}
