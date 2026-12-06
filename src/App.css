@@ -2,13 +2,18 @@
   height: 100vh;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 
-.app-header {
+/* ---- header and toolbars ---- */
+
+.app-header,
+.toolbar {
   display: flex;
-  align-items: baseline;
-  gap: 1rem;
-  padding: 0.5rem 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.4rem 1rem;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
@@ -21,6 +26,8 @@
 
 .score-title {
   font-weight: 600;
+  flex: 1;
+  min-width: 10rem;
 }
 
 .muted {
@@ -28,11 +35,103 @@
   font-weight: normal;
 }
 
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.time,
+.value {
+  font-variant-numeric: tabular-nums;
+  min-width: 3.5em;
+}
+
+.seek {
+  width: 14rem;
+}
+
+.bar-input {
+  width: 4.5em;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--accent);
+  font-style: italic;
+}
+
+.field-error {
+  color: var(--error);
+}
+
+/* ---- buttons ---- */
+
+button {
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fbfaf8;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  min-width: 5em;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.small {
+  padding: 0.1rem 0.45rem;
+}
+
+/* ---- error ---- */
+
 .error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
   padding: 0.5rem 1rem;
   background: #fdecea;
   color: var(--error);
   border-bottom: 1px solid #f5c2bd;
+}
+
+/* ---- workspace ---- */
+
+.workspace {
+  flex: 1;
+  display: flex;
+  min-height: 0;
 }
 
 /* The element alphaTab scrolls during playback (player.scrollElement). */
@@ -43,7 +142,76 @@
   background: #fff;
 }
 
-/* alphaTab cursor and highlight colours. */
+.score-scroll.picking {
+  cursor: crosshair;
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
+
+.empty-hint {
+  margin: 3rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.sidebar {
+  width: 17rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  overflow: auto;
+}
+
+.sidebar h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.mixer {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.mixer th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.mixer td,
+.mixer th {
+  padding: 0.2rem 0.15rem;
+}
+
+.mixer input[type='range'] {
+  width: 5rem;
+}
+
+.track-name {
+  max-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(181, 83, 42, 0.12);
+  border: 3px dashed var(--accent);
+  font-size: 1.4rem;
+  font-weight: 600;
+  color: var(--accent);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* ---- alphaTab cursor and highlight colours ---- */
+
 .at-cursor-bar {
   background: rgba(255, 242, 0, 0.25);
 }

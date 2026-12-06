@@ -20,7 +20,6 @@ export function useTabPlayer(
     if (!renderEl || !scrollEl) return;
     const p = new TabPlayer(renderEl, scrollEl);
     // alphaTab needs the DOM element, so the player can only exist after mount.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPlayer(p);
     return () => {
       p.destroy();

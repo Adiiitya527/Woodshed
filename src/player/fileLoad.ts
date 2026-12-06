@@ -78,7 +78,9 @@ function firstDiagnosticMessage(source: DiagnosticSource): string | null {
   ][0];
   if (!first) return null;
   const where = first.start ? ` on line ${first.start.line}` : '';
-  return `alphaTex error${where}: ${truncate(first.message, 160)}`;
+  // Some messages append a multi-line list of signatures; the first line is enough.
+  const message = first.message.split('\n')[0]!.replace(/[\s.:]*Signatures:?$/i, '');
+  return `alphaTex error${where}: ${truncate(message, 160)}`;
 }
 
 function parseAlphaTex(text: string, settings: Settings): model.Score {

@@ -37,7 +37,10 @@ export interface TabPlayerState {
   playerReady: boolean;
   soundFontProgress: number;
   isPlaying: boolean;
-  /** Milliseconds in score time (alphaTab's time axis). */
+  /**
+   * Milliseconds of playback at the current speed (alphaTab scales these: at
+   * 50% speed a 26 s song has endTime ≈ 53 s). Use bars/ticks for score position.
+   */
   currentTime: number;
   endTime: number;
   /** 1-based; 0 when nothing is loaded. */
@@ -111,6 +114,8 @@ export class TabPlayer {
         soundFont: `${base}soundfont/sonivox.sf2`,
         scrollElement,
         scrollMode: ScrollMode.Continuous,
+        // Keep some of the previous system (and the title, on load) visible above the cursor.
+        scrollOffsetY: -80,
         enableSeekToClick: true,
         // Both default to true in 1.9: drag-select would overwrite our loop and a
         // plain click would clear it. The loop is managed by this class instead.
@@ -222,7 +227,7 @@ export class TabPlayer {
     this.api.stop();
   }
 
-  /** Seek in milliseconds of score time. */
+  /** Seek in milliseconds of playback time at the current speed (same axis as currentTime). */
   seek(ms: number): void {
     this.api.timePosition = Math.max(0, Math.min(ms, this.state.endTime));
   }
