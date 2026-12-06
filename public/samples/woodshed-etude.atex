@@ -1,0 +1,37 @@
+// Woodshed Etude No. 1 - an original practice piece written for this project.
+// Licence: CC0 1.0 (public domain). Copy, change and share it freely.
+
+\title "Woodshed Etude No. 1"
+\subtitle "A minor practice piece"
+\artist "Woodshed sample (CC0)"
+
+\track "Guitar" { instrument "Acoustic Guitar Steel" }
+\staff { score tabs }
+\tuning (E4 B3 G3 D3 A2 E2)
+\tempo 90 \ts (4 4) \section "Intro"
+:8 0.5 2.4 2.3 1.2 0.1 1.2 2.3 2.4 |
+:8 3.4 2.3 1.2 0.1 1.2 2.3 3.4 2.3 |
+:8 3.5 2.4 0.3 1.2 0.1 1.2 0.3 2.4 |
+:8 3.6 2.5 0.4 0.3 3.1 0.3 0.4 2.5 |
+\section "Riff"
+:8 5.6 5.6 8.6 5.6 5.5{h} 7.5 5.6 8.6 |
+:8 5.4{h} 7.4 5.4 7.5 5.5 7.5 :4 5.6 |
+:8 5.6{pm} 5.6{pm} 8.6 5.6{pm} 5.5{h} 7.5 5.6 8.6 |
+:8 8.2 5.2 7.3 5.3 7.4 5.4 :4 7.4{v} |
+\section "Outro"
+:2 (0.5 2.4 2.3 1.2 0.1) (1.6 3.5 3.4 2.3 1.2 1.1) |
+:1 (0.5 2.4 2.3 1.2 0.1)
+
+\track "Bass" { instrument "Electric Bass Finger" }
+\staff { tabs }
+\tuning (G2 D2 A1 E1)
+:2 0.3 0.3 |
+:2 1.4 1.4 |
+:2 3.3 3.3 |
+:2 3.4 3.4 |
+:4 0.3 0.3 :8 3.3 0.3 :4 0.3 |
+:4 0.2 0.2 :8 3.4 3.4 :4 0.3 |
+:4 0.3 0.3 :8 3.3 0.3 :4 0.3 |
+:4 1.4 3.4 :2 0.3 |
+:2 0.3 1.4 |
+:1 0.3
