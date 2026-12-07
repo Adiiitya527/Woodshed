@@ -6,6 +6,8 @@ import {
   synth,
   type model,
 } from '@coderline/alphatab';
+import { attachDrumTrack, detachTrack } from '../backing/drumTrack';
+import type { GrooveId } from '../backing/grooves';
 import { describeTrack, type TrackInstrument } from '../instruments/trackInstrument';
 import { parseScore, ScoreLoadError } from './fileLoad';
 import {
@@ -61,6 +63,19 @@ export interface TabPlayerState {
   metronome: boolean;
   countIn: boolean;
   showStandardNotation: boolean;
+  /** Generated backing drum groove, or null for none. Kept when loading another file. */
+  backingDrums: GrooveId | null;
+}
+
+function trackInfo(t: model.Track, visible: boolean): TrackInfo {
+  return {
+    index: t.index,
+    name: t.name || `Track ${t.index + 1}`,
+    visible,
+    mute: t.playbackInfo.isMute,
+    solo: t.playbackInfo.isSolo,
+    volume: 1,
+  };
 }
 
 export const INITIAL_STATE: TabPlayerState = {
@@ -87,6 +102,7 @@ export const INITIAL_STATE: TabPlayerState = {
   metronome: false,
   countIn: false,
   showStandardNotation: true,
+  backingDrums: null,
 };
 
 /** Volume used for the metronome and count-in clicks when enabled (0..1). */
@@ -106,6 +122,10 @@ export class TabPlayer {
   private barTicks: BarTicks[] = [];
   private score: model.Score | null = null;
   private activeBeats: model.Beat[] = [];
+  /** The generated drum track currently attached to the score, if any. */
+  private generatedDrums: model.Track | null = null;
+  /** Position to restore once alphaTab has reloaded the MIDI. */
+  private tickAfterReload: number | null = null;
 
   constructor(renderElement: HTMLElement, scrollElement: HTMLElement) {
     const base = import.meta.env.BASE_URL;
@@ -199,6 +219,10 @@ export class TabPlayer {
     // Beats of the old score must not reach the instrument views any more.
     this.emitActiveBeats([]);
     this.applyStandardNotation(score, this.state.showStandardNotation);
+    // Add the backing drums before rendering so the first MIDI already has them.
+    this.generatedDrums = this.state.backingDrums
+      ? attachDrumTrack(score, this.state.backingDrums, this.api.settings)
+      : null;
     const visible = [0];
     this.api.renderScore(score, visible);
     this.setState({
@@ -212,14 +236,7 @@ export class TabPlayer {
       currentTime: 0,
       currentBar: 1,
       barCount: score.masterBars.length,
-      tracks: score.tracks.map((t) => ({
-        index: t.index,
-        name: t.name || `Track ${t.index + 1}`,
-        visible: visible.includes(t.index),
-        mute: t.playbackInfo.isMute,
-        solo: t.playbackInfo.isSolo,
-        volume: 1,
-      })),
+      tracks: score.tracks.map((t) => trackInfo(t, visible.includes(t.index))),
       instruments: score.tracks.map(describeTrack),
       loop: null,
       loopEnabled: false,
@@ -371,6 +388,69 @@ export class TabPlayer {
     });
   }
 
+  // ---- backing drums ----
+
+  /**
+   * Adds a generated drum track playing `groove` (or removes it for null).
+   * The track becomes part of the score, so alphaTab plays it in sync and it
+   * follows speed, loop and the mixer. alphaTab stops playback while it
+   * rebuilds the MIDI; the cursor position is kept.
+   */
+  setBackingDrums(groove: GrooveId | null): void {
+    const score = this.score;
+    if (!score) {
+      this.setState({ backingDrums: groove });
+      return;
+    }
+    // Mixer settings of the old drum track carry over to the new groove.
+    const oldDrums = this.state.tracks.find((t) => t.index === this.generatedDrums?.index);
+    const drumsWereShown = oldDrums?.visible ?? false;
+    if (this.generatedDrums) detachTrack(score, this.generatedDrums);
+    this.generatedDrums = groove ? attachDrumTrack(score, groove, this.api.settings) : null;
+
+    const previous = new Map(this.state.tracks.map((t) => [t.index, t]));
+    const tracks = score.tracks.map((t) => {
+      if (t !== this.generatedDrums) return previous.get(t.index) ?? trackInfo(t, false);
+      const fresh = trackInfo(t, false);
+      return oldDrums ? { ...oldDrums, index: fresh.index, name: fresh.name } : fresh;
+    });
+    this.setState({
+      backingDrums: groove,
+      tracks,
+      instruments: score.tracks.map(describeTrack),
+      playerReady: false,
+    });
+    if (drumsWereShown) {
+      // The old drum track was on screen: re-render with the new one (or without it).
+      this.api.renderTracks(tracks.filter((t) => t.visible).map((t) => score.tracks[t.index]!));
+    }
+    this.tickAfterReload = this.api.tickPosition;
+    this.api.loadMidiForScore();
+  }
+
+  /** After setBackingDrums: restore the position and mixer once the new MIDI is loaded. */
+  private afterMidiReload(): void {
+    if (this.tickAfterReload === null) return;
+    const tick = this.tickAfterReload;
+    this.tickAfterReload = null;
+    this.reapplyMixer();
+    this.api.tickPosition = tick;
+    if (this.api.isReadyForPlayback) this.setState({ playerReady: true });
+  }
+
+  /** Re-applies mixer settings after alphaTab rebuilt the MIDI (it resets channel volumes). */
+  private reapplyMixer(): void {
+    const score = this.score;
+    if (!score) return;
+    for (const t of this.state.tracks) {
+      const track = score.tracks[t.index];
+      if (!track) continue;
+      this.api.changeTrackMute([track], t.mute);
+      this.api.changeTrackSolo([track], t.solo);
+      this.api.changeTrackVolume([track], t.volume);
+    }
+  }
+
   // ---- view and practice options ----
 
   setAutoScroll(on: boolean): void {
@@ -440,8 +520,11 @@ export class TabPlayer {
       api.metronomeVolume = this.state.metronome ? CLICK_VOLUME : 0;
       api.countInVolume = this.state.countIn ? CLICK_VOLUME : 0;
       this.setState({ playerReady: true, soundFontProgress: 1 });
+      this.afterMidiReload();
       this.showBeatsAtTick(api.tickPosition);
     });
+
+    api.midiLoaded.on(() => this.afterMidiReload());
 
     api.playerStateChanged.on((e) => {
       this.setState({ isPlaying: e.state === synth.PlayerState.Playing });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import './App.css';
+import { BackingDrumsControl } from './components/BackingDrumsControl';
 import { FileControls } from './components/FileControls';
 import { FileDropTarget } from './components/FileDropTarget';
 import { InstrumentPanel } from './components/instruments/InstrumentPanel';
@@ -92,6 +93,11 @@ export default function App() {
           onToggleEnabled={(on) => player?.setLoopEnabled(on)}
           onTogglePicking={(on) => player?.setPickingLoop(on)}
           onClear={() => player?.clearLoop()}
+        />
+        <BackingDrumsControl
+          groove={state.backingDrums}
+          disabled={state.status === 'loading'}
+          onChange={(g) => player?.setBackingDrums(g)}
         />
         <ViewOptions
           options={[
