@@ -226,3 +226,53 @@ button.small {
 .at-selection div {
   background: rgba(181, 83, 42, 0.15);
 }
+
+/* ---- mic feedback ---- */
+
+.listen-score {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Holds alphaTab's render element and the feedback marks drawn over it. */
+.score-layer {
+  position: relative;
+}
+
+.feedback-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.feedback-mark {
+  position: absolute;
+  border: 2px solid;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.feedback-mark.hit {
+  border-color: #2e7d32;
+  background: rgb(46 125 50 / 15%);
+}
+
+.feedback-mark.wrong {
+  border-color: var(--error);
+  background: rgb(198 40 40 / 12%);
+}
+
+.feedback-mark.missed {
+  border-color: #9e9e9e;
+  border-style: dashed;
+}
+
+.feedback-heard {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--error);
+  white-space: nowrap;
+}

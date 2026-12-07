@@ -78,6 +78,20 @@ function trackInfo(t: model.Track, visible: boolean): TrackInfo {
   };
 }
 
+/** Where one master bar is played (once per pass with repeats), in playback ticks. */
+export interface PlayedBar {
+  start: number;
+  barIndex: number;
+}
+
+/** Rectangle in the notation, relative to the render element (CSS pixels). */
+export interface NoteRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export const INITIAL_STATE: TabPlayerState = {
   status: 'empty',
   error: null,
@@ -119,6 +133,9 @@ export class TabPlayer {
   private state: TabPlayerState = INITIAL_STATE;
   private readonly listeners = new Set<() => void>();
   private readonly beatListeners = new Set<(beats: model.Beat[]) => void>();
+  private readonly positionListeners = new Set<(tick: number) => void>();
+  private readonly timingListeners = new Set<() => void>();
+  private readonly renderListeners = new Set<() => void>();
   private barTicks: BarTicks[] = [];
   private score: model.Score | null = null;
   private activeBeats: model.Beat[] = [];
@@ -133,6 +150,8 @@ export class TabPlayer {
       core: {
         fontDirectory: `${base}font/`,
         logLevel: import.meta.env.DEV ? LogLevel.Info : LogLevel.Warning,
+        // Record where each note is drawn, for the mic feedback marks (noteRect).
+        includeNoteBounds: true,
       },
       player: {
         playerMode: PlayerMode.EnabledSynthesizer,
@@ -169,6 +188,51 @@ export class TabPlayer {
   /** The beats most recently reported as sounding (empty when nothing is loaded). */
   getActiveBeats(): readonly model.Beat[] {
     return this.activeBeats;
+  }
+
+  /** Playback position while playing (about every 10 ms), for the mic feedback clock. */
+  onPlayingPosition(listener: (tick: number) => void): () => void {
+    this.positionListeners.add(listener);
+    return () => this.positionListeners.delete(listener);
+  }
+
+  /** The score or its MIDI changed (new file, backing drums): re-read getPlayedBars(). */
+  onTimingChanged(listener: () => void): () => void {
+    this.timingListeners.add(listener);
+    return () => this.timingListeners.delete(listener);
+  }
+
+  /** The notation was drawn again, so note positions may have moved. */
+  onRendered(listener: () => void): () => void {
+    this.renderListeners.add(listener);
+    return () => this.renderListeners.delete(listener);
+  }
+
+  getScore(): model.Score | null {
+    return this.score;
+  }
+
+  /** Every master bar in playback order, with repeats unrolled. Empty until the MIDI is ready. */
+  getPlayedBars(): PlayedBar[] {
+    const cache = this.api.tickCache;
+    if (!cache) return [];
+    return cache.masterBars.map((l) => ({ start: l.start, barIndex: l.masterBar.index }));
+  }
+
+  /**
+   * Where a note is drawn. With tab and standard notation both shown, this is
+   * the tab number (the lowest of the beat's rendered copies).
+   */
+  noteRect(note: model.Note): NoteRect | null {
+    const all = this.api.boundsLookup?.findBeats(note.beat) ?? [];
+    let best: NoteRect | null = null;
+    for (const beatBounds of all) {
+      const nb = beatBounds.notes?.find((n) => n.note === note);
+      if (!nb) continue;
+      const r = nb.noteHeadBounds;
+      if (!best || r.y > best.y) best = { x: r.x, y: r.y, w: r.w, h: r.h };
+    }
+    return best;
   }
 
   private emitActiveBeats(beats: model.Beat[]): void {
@@ -488,6 +552,9 @@ export class TabPlayer {
   destroy(): void {
     this.listeners.clear();
     this.beatListeners.clear();
+    this.positionListeners.clear();
+    this.timingListeners.clear();
+    this.renderListeners.clear();
     this.api.destroy();
   }
 
@@ -522,9 +589,15 @@ export class TabPlayer {
       this.setState({ playerReady: true, soundFontProgress: 1 });
       this.afterMidiReload();
       this.showBeatsAtTick(api.tickPosition);
+      this.timingListeners.forEach((l) => l());
     });
 
-    api.midiLoaded.on(() => this.afterMidiReload());
+    api.midiLoaded.on(() => {
+      this.afterMidiReload();
+      this.timingListeners.forEach((l) => l());
+    });
+
+    api.postRenderFinished.on(() => this.renderListeners.forEach((l) => l()));
 
     api.playerStateChanged.on((e) => {
       this.setState({ isPlaying: e.state === synth.PlayerState.Playing });
@@ -542,6 +615,7 @@ export class TabPlayer {
       // alphaTab only reports active beats while playing. When stopped or
       // seeking while paused, look up the beats at the new position ourselves.
       if (!this.state.isPlaying) this.showBeatsAtTick(e.currentTick);
+      else this.positionListeners.forEach((l) => l(e.currentTick));
     });
 
     api.activeBeatsChanged.on((e) => {

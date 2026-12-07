@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef } from 'react';
 import './App.css';
 import { BackingDrumsControl } from './components/BackingDrumsControl';
+import { FeedbackMarks } from './components/FeedbackMarks';
 import { FileControls } from './components/FileControls';
 import { FileDropTarget } from './components/FileDropTarget';
 import { InstrumentPanel } from './components/instruments/InstrumentPanel';
+import { ListenControl } from './components/ListenControl';
 import { LoopControl } from './components/LoopControl';
 import { SpeedControl } from './components/SpeedControl';
 import { TrackMixer } from './components/TrackMixer';
 import { TransportBar } from './components/TransportBar';
 import { ViewOptions } from './components/ViewOptions';
+import { useListenSession } from './feedback/useListenSession';
 import { useTabPlayer } from './player/useTabPlayer';
 
 const SAMPLE_URL = `${import.meta.env.BASE_URL}samples/woodshed-etude.atex`;
@@ -17,6 +20,7 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const renderRef = useRef<HTMLDivElement>(null);
   const { player, state } = useTabPlayer(renderRef, scrollRef);
+  const { session, listen } = useListenSession(player);
 
   const loadSample = useCallback(() => {
     void player?.loadUrl(SAMPLE_URL, 'woodshed-etude.atex');
@@ -125,13 +129,21 @@ export default function App() {
           ]}
         />
       </div>
+      {hasScore && (
+        <div className="toolbar">
+          <ListenControl session={session} listen={listen} instruments={state.instruments} />
+        </div>
+      )}
 
       <main className="workspace">
         <div className={`score-scroll ${state.pickingLoop ? 'picking' : ''}`} ref={scrollRef}>
           {!hasScore && state.status !== 'loading' && (
             <p className="empty-hint">Drop a Guitar Pro or MusicXML file here, or open one.</p>
           )}
-          <div ref={renderRef} />
+          <div className="score-layer">
+            <div ref={renderRef} />
+            <FeedbackMarks player={player} session={session} listen={listen} />
+          </div>
         </div>
         {state.tracks.length > 0 && (
           <aside className="sidebar">
