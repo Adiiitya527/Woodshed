@@ -25,4 +25,4 @@ Browser-based guitar practice room (hobby project). Keep it fun and finishable: 
 - Don't add dependencies without saying why. Prefer fewer.
 - Never commit copyrighted tabs, audio or soundfonts. Record the licence of any asset in the README.
 - Only build the current stage; put ideas for later stages in the README TODO list.
-- Small, meaningful commits.
+- Never run `git commit` yourself. Group changes into small, meaningful commits and give the user the suggested commits (files + message); they commit.
