@@ -2,7 +2,7 @@
 
 A browser-based guitar practice room. Load a tab, play it back with the current note highlighted, slow it down and loop the hard bits. Everything runs in the browser: no backend, no accounts.
 
-Done so far: stage 1, the **tab player**; stage 2, a **fretboard and piano** that show the notes being played; and stage 3, **backing drums and drum pads**. Later stages add microphone feedback (see [TODO](#todo-later-stages)).
+Done so far: stage 1, the **tab player**; stage 2, a **fretboard and piano** that show the notes being played; stage 3, **backing drums and drum pads**; and stage 4, **microphone feedback** that marks each note you play as hit, wrong or missed. Next is looping your weakest bars automatically (see [TODO](#todo-later-stages)).
 
 ## Running it
 
@@ -38,6 +38,9 @@ Open http://localhost:5173. The bundled sample loads automatically.
 - **Fretboard and piano** (panel under the tab): choose **Fretboard**, **Piano** or **Hide**, and pick a track. The notes sounding now are filled in; the next beat's notes are shown as dashed outlines on the fretboard or a light tint on the piano, so you can see where your hand goes next. Tied notes are dimmer and dead notes show as ✕. When paused or stopped, the panel shows the notes at the cursor, so you can drag the seek slider through a passage and read the fingering. Options: **Note names** on the markers, and **Left-handed** (mirrored fretboard). The fretboard uses the track's own tuning and capo (bass, 7-string, drop tunings). Drum tracks aren't listed.
 - **Backing drums:** pick a groove under **Backing drums** (Rock 8ths, Half-time, Four on the floor, Shuffle, Ballad 16ths) and a "Drums (generated)" track is added to the song. It follows the song's bars: time signature changes, pickup bars, and a crash on bar 1 and at every section marker. Bars that aren't 4/4 get a simple pattern (kick on beat 1, snare on the off beats, hi-hat on every eighth; compound meters like 6/8 in groups of three). It plays through alphaTab with the rest of the song, so it stays in time at any speed and inside loops. It has its own mixer row (mute, solo, volume, show its notation). **Off** removes it. The choice is kept when you load another file.
 - **Drum pads:** the **Drums** tab in the bottom panel has eight pads (kick, snare, hi-hat, open hat, clap, high tom, low tom, crash). Click or tap them, or use the keys **A S D F** and **J K L ;** while the tab is open. The sounds are synthesised in code (no samples), so they sound like a drum machine. Under the pads is the output latency the browser reports.
+- **Mic feedback (Listen):** press **Mic on** in the **Listen** bar, pick the **Track** you're playing, and play along. Each single note you play is marked on the tab: green ring = hit, red ring = wrong note (the note heard is shown above it), dashed grey ring = missed. The bar shows the running score ("42 / 50 hit (84%)"), and **Clear** wipes it. Works at any speed and inside loops; each loop pass is scored again. Chords aren't scored (hover the score to see how many were left out). Audio stays in the browser; nothing is recorded or sent.
+- **Latency:** the delay between the song and your playing reaching the app (speakers, mic, detection). Default 80 ms. After a dozen or so notes, if you're consistently early or late, a **Use … ms** button appears with a measured value: press it.
+- **Tuner** (bottom panel): note name, cents sharp or flat, Hz and an input level meter. Uses the same mic. Handy to check the mic hears you before using Listen.
 
 ## Manual test checklist
 
@@ -63,6 +66,11 @@ Audio and rendering are checked by hand. Automated tests cover the logic that do
 18. Mute the drum track, then switch groove: the new drums stay muted. Choose **Off**: the track goes away. Load another file with a groove selected: it gets drums too.
 19. **Drum pads:** click **Drums** in the bottom panel and tap each pad: every pad sounds different and lights up. Press **A S D F J K L ;**: same sounds. The note under the pads shows a latency in ms after the first hit.
 20. Play the song and drum along on the pads: tell me whether the pads feel instant or laggy, and whether they're too loud or quiet against the song.
+21. **Tuner:** click **Tuner** in the bottom panel, then **Mic off** and allow the mic. Play each open string: E2 A2 D3 G3 B3 E4, with the needle near the middle when in tune. The level bar moves when you play.
+22. **Listen (use headphones):** press **Mic on** in the Listen bar, Track = Guitar, set **50%** speed, and play the etude's first 4 bars along with the song. Notes you play turn green; play a wrong note on purpose (red, with the note name) and skip one (dashed grey).
+23. If almost everything is red or grey even though you played right, wait for the **Use … ms** button and press it, then play again. Tell me the latency it settled on and whether marks then match what you played.
+24. Loop bars 5–6 (the Riff, with hammer-ons) and play it a few times: each pass is scored again and the marks show your latest attempt.
+25. Turn the mic off: the button says **Mic off** and the browser's mic indicator goes away.
 
 ## Known issues and limits
 
@@ -81,6 +89,14 @@ Audio and rendering are checked by hand. Automated tests cover the logic that do
 - The generated drums follow the written bars, not the song's feel: no fills, no changes between verse and chorus apart from the crash at section markers.
 - **Drum pads sound different from the backing drums.** The pads are synthesised in our own AudioEngine; the backing drums use alphaTab's SoundFont.
 - The pads were checked in headless Chrome (they light up, the audio context starts, keys work, no errors), not by listening. Do steps 16–20 by ear.
+- **Use headphones for Listen.** The mic's echo cancellation is off (it ruins guitar pitch), so with speakers the mic also hears the song and scores alphaTab's guitar as your playing.
+- **One note at a time:** the detector is monophonic. Chords are skipped, and letting notes ring into each other confuses it.
+- **Bends, slides and vibrato** are scored at the starting note. A bend may show as wrong if it reaches the next note before the detector settles.
+- **Palm mutes, dead notes and very quiet playing** have little pitch and may show as missed. Distortion can cause wrong-octave readings.
+- **Exact pitch:** an octave off counts as wrong. A badly tuned guitar (more than about 50 cents) reads as the neighbouring note; use the Tuner.
+- **Fast passages:** notes closer than about 100 ms (sixteenths above ~150 bpm) may merge.
+- **Results reset** when you load a file, change the backing drums (the MIDI is rebuilt) or switch the scored track.
+- Mic feedback was checked in headless Chrome with a fake microphone playing generated plucked notes (WAV files of the etude with a deliberate wrong note and a gap), not a real guitar. The latency suggestion found the fake mic's offset. Steps 21–25 need a real guitar.
 
 ## Project layout
 
@@ -92,6 +108,16 @@ src/
     drumVoices.ts          synthesised drum sounds from oscillators and noise
     drumKit.ts             plays a pad through AudioEngine, reports latency
     drumPads.ts            pad list and keyboard mapping
+    MicInput.ts            the mic: getUserMedia → AnalyserNode → pitch frame every 15 ms
+  pitch/                   pure signal logic (no browser APIs)
+    yin.ts                 YIN pitch detection, Hz → MIDI and cents
+    onsets.ts              pitch frames → "note played" events (pluck or pitch change)
+    tuner.ts               smoothing for the tuner display
+  feedback/                mic feedback (no React UI)
+    expectedNotes.ts       the notes to play, in playback ticks (repeats unrolled)
+    tickClock.ts           wall-clock time → playback tick, split at loops, seeks and pauses
+    scoring.ts             hit / wrong / missed per note, per-bar stats, latency suggestion
+    ListenSession.ts       ties mic, player, clock and scorer together
   backing/                 pure logic for the generated drum track (no React)
     grooves.ts             the grooves, plus patterns for other meters and pickup bars
     drumTrack.ts           builds an alphaTex drum track for a score and attaches it
@@ -109,11 +135,12 @@ src/
     pianoLayout.ts         white and black key positions
     theory.ts              note names, black keys, octave ranges
   components/              small presentational components
-    instruments/           Fretboard, PianoKeyboard, DrumPads and the InstrumentPanel around them
+    instruments/           Fretboard, PianoKeyboard, DrumPads, Tuner and the InstrumentPanel around them
+    ListenControl.tsx      the Listen bar; FeedbackMarks.tsx draws the rings over the tab
   App.tsx                  page layout and wiring
 ```
 
-`TabPlayer` exposes `subscribe()`/`getState()` for UI and `onActiveBeats()`/`getActiveBeats()` for the beats sounding at the cursor. `activeNotes.ts` turns those into plain `ActiveNote`s; the mic feedback stage can compare what it hears against the same data.
+`TabPlayer` exposes `subscribe()`/`getState()` for UI and `onActiveBeats()`/`getActiveBeats()` for the beats sounding at the cursor. `activeNotes.ts` turns those into plain `ActiveNote`s. For mic feedback, `onPlayingPosition()`, `getPlayedBars()` and `noteRect()` give the position clock, the bar order with repeats, and where each note is drawn. `Scorer.bars` keeps attempts and hits per bar for the next stage.
 
 Note on string numbers: in alphaTab's score model **string 1 is the lowest string**, but in alphaTex string 1 is the highest (`0.5` is the open A string, which becomes string 2 in the model). Everything in `src/instruments/` uses the model's numbering.
 
@@ -126,7 +153,11 @@ What I learned in stage 1:
 - **Position updates** arrive every 10 ms (`player.positionUpdateIntervalInMilliseconds`, new in 1.9). The UI only re-renders when the shown tenth of a second or bar changes.
 - **Start delay:** in headless Chrome the position started moving about 0.3–0.4 s after pressing Play. Right after Pause the position briefly read about 0.2 s ahead, then settled back.
 - **Times are scaled by speed:** `currentTime`/`endTime`/`timePosition` are real playback milliseconds at the current speed (a 26 s song lasts 53 s at 50%). Use ticks or bars for "where in the score". Speed changes keep pitch because the synth re-times MIDI rather than resampling audio.
-- **For mic feedback later:** compare what was played to the beats alphaTab reports, and account for alphaTab's output latency plus the mic's input latency. alphaTab's context isn't exposed through its API, so its `outputLatency` can't be read directly; plan on a calibration step (play a click, record it).
+- **Mic feedback (stage 4) has no shared clock either.** The mic runs in `AudioEngine`'s context and alphaTab in its own. So the app records "tick T was playing at time t" from alphaTab's position updates (every ~10 ms) and converts each note you play from time to tick by interpolating (`tickClock.ts`). One **latency** setting covers everything in between: alphaTab's output, the speakers or headphones, the mic's input and the detector (an 85 ms analysis window). alphaTab's `outputLatency` can't be read, so instead of a click calibration the app measures it from your playing: the median early/late of notes with the right pitch, suggested only when those offsets agree (middle half within 60 ms).
+- **Judging runs ~250 ms behind real time** (hit window 120 ms + detection lag + margin), so a slightly late note still lands before its note is judged. Marks appear about a quarter second after you play.
+- **Pitch detection:** YIN on 4096 samples (85 ms at 48 kHz) halved to 24 kHz, covering 38–1400 Hz (bass low E up to a guitar's 24th fret). It takes under 1 ms per frame. Mic constraints turn off echo cancellation, noise suppression and auto gain, which are designed for voices and smear instrument pitch.
+- **Onsets:** a new note is a level rise of 1.6× from the lowest point since the last pluck peaked (catches repeated notes like 5‑5‑5), or a steady pitch change without a pluck (hammer-ons and pull-offs).
+- `core.includeNoteBounds` is on so alphaTab records where each note is drawn; the marks are positioned from that and redrawn after every render.
 - **Tone.js isn't needed:** alphaTab already does synthesis, scheduling, speed and metronome.
 - **Backing drums (stage 3) avoid the two-clock problem:** the groove is written as alphaTex, parsed into a real alphaTab track and added to the loaded score (`score.addTrack` and `track.finish`), then `api.loadMidiForScore()` regenerates the MIDI. alphaTab plays it with everything else, so speed, loops, count-in and mute just work and it can't drift.
 - **Drum pads (stage 3)** play in `AudioEngine`'s context, created with `latencyHint: 'interactive'` on the first tap (browsers only allow audio after a user gesture). They start on pointer-down, not click, to save the time between pressing and releasing. In headless Chrome the context reported about 10–50 ms (`baseLatency + outputLatency`); real speakers and Bluetooth add more, and the browser can't always see it. Pads aren't synced to the song; they're just for playing along.
@@ -138,6 +169,8 @@ What I learned in stage 1:
 - **Files are parsed by us** (`importer.ScoreLoader`, or `AlphaTexImporter` for `.atex`) and handed to `api.renderScore`, not `api.load`. Errors are then synchronous and readable. alphaTab's generic loader reports alphaTex syntax errors only as "no compatible importer", and occasionally "loads" random bytes as an empty score, which we reject.
 - alphaTab's own drag-to-select (`enablePlaybackRangeSelection`) and reset-on-click (`resetPlaybackRangeOnClick`) default to on in 1.9 and would overwrite the loop on any click, so both are off. Click-to-seek stays on.
 - **TypeScript is pinned to 6.0** because typescript-eslint doesn't support the TypeScript 7 native compiler yet.
+- **Pitch detection is written here (YIN, about 80 lines)** instead of adding a library such as pitchy: it's small, well documented, and easy to test against generated tones.
+- **Exact-pitch matching, chords skipped** (stage 4 defaults): stricter but honest; the detector can't check chords.
 - **Backing drums are generated, not recorded:** no audio files to licence, and they follow any song's bars and tempo. The drum pads are synthesised for the same reason (no sample kit to licence).
 - Dependencies: `@coderline/alphatab` (runtime) and `@coderline/alphatab-vite` (bundler plugin). Everything else is dev tooling: ESLint, Prettier, Vitest.
 
@@ -154,7 +187,6 @@ What I learned in stage 1:
 
 ## TODO (later stages)
 
-- **Mic pitch detection and per-note feedback:** `getUserMedia` into `AudioEngine`'s context, latency calibration, then mark hit or missed notes on the tab (alphaTab's `boundsLookup` gives note positions).
 - **Weak-bar looping:** collect per-bar accuracy from mic feedback, then call `TabPlayer.setLoop()` on the weakest bars automatically.
 - Smaller ideas from stage 1:
   - Remember speed, loop and the last file between visits (localStorage).
@@ -176,3 +208,10 @@ What I learned in stage 1:
   - Timing feedback for the pads: compare hits to the beat and show early or late.
   - Fills at the end of sections, and a groove per section.
   - Switch grooves without stopping playback.
+- Smaller ideas from stage 4:
+  - Check chords (polyphonic detection, or "did any chord tone ring").
+  - Timing feedback: show early/late per note, and "you rush the riff".
+  - Remember the latency setting and accuracy history between visits.
+  - A summary after a run (best and worst bars).
+  - Option to accept wrong-octave notes.
+  - A click-based latency calibration as an alternative to measuring from your playing.
