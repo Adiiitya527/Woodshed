@@ -6,6 +6,7 @@ import {
   synth,
   type model,
 } from '@coderline/alphatab';
+import { describeTrack, type TrackInstrument } from '../instruments/trackInstrument';
 import { parseScore, ScoreLoadError } from './fileLoad';
 import {
   barAtTick,
@@ -47,6 +48,8 @@ export interface TabPlayerState {
   currentBar: number;
   barCount: number;
   tracks: TrackInfo[];
+  /** Per-track tuning, range etc. for the fretboard and piano views. */
+  instruments: TrackInstrument[];
   speed: number;
   loop: BarRange | null;
   loopEnabled: boolean;
@@ -74,6 +77,7 @@ export const INITIAL_STATE: TabPlayerState = {
   currentBar: 0,
   barCount: 0,
   tracks: [],
+  instruments: [],
   speed: 1,
   loop: null,
   loopEnabled: false,
@@ -101,6 +105,7 @@ export class TabPlayer {
   private readonly beatListeners = new Set<(beats: model.Beat[]) => void>();
   private barTicks: BarTicks[] = [];
   private score: model.Score | null = null;
+  private activeBeats: model.Beat[] = [];
 
   constructor(renderElement: HTMLElement, scrollElement: HTMLElement) {
     const base = import.meta.env.BASE_URL;
@@ -139,6 +144,16 @@ export class TabPlayer {
   onActiveBeats(listener: (beats: model.Beat[]) => void): () => void {
     this.beatListeners.add(listener);
     return () => this.beatListeners.delete(listener);
+  }
+
+  /** The beats most recently reported as sounding (empty when nothing is loaded). */
+  getActiveBeats(): readonly model.Beat[] {
+    return this.activeBeats;
+  }
+
+  private emitActiveBeats(beats: model.Beat[]): void {
+    this.activeBeats = beats;
+    for (const l of this.beatListeners) l(beats);
   }
 
   private setState(patch: Partial<TabPlayerState>): void {
@@ -181,6 +196,8 @@ export class TabPlayer {
     this.clearHighlight(score);
     this.barTicks = [];
     this.score = score;
+    // Beats of the old score must not reach the instrument views any more.
+    this.emitActiveBeats([]);
     this.applyStandardNotation(score, this.state.showStandardNotation);
     const visible = [0];
     this.api.renderScore(score, visible);
@@ -203,6 +220,7 @@ export class TabPlayer {
         solo: t.playbackInfo.isSolo,
         volume: 1,
       })),
+      instruments: score.tracks.map(describeTrack),
       loop: null,
       loopEnabled: false,
       pickingLoop: false,
@@ -422,6 +440,7 @@ export class TabPlayer {
       api.metronomeVolume = this.state.metronome ? CLICK_VOLUME : 0;
       api.countInVolume = this.state.countIn ? CLICK_VOLUME : 0;
       this.setState({ playerReady: true, soundFontProgress: 1 });
+      this.showBeatsAtTick(api.tickPosition);
     });
 
     api.playerStateChanged.on((e) => {
@@ -437,10 +456,13 @@ export class TabPlayer {
         e.endTime !== this.state.endTime ||
         currentBar !== this.state.currentBar;
       if (changed) this.setState({ currentTime: e.currentTime, endTime: e.endTime, currentBar });
+      // alphaTab only reports active beats while playing. When stopped or
+      // seeking while paused, look up the beats at the new position ourselves.
+      if (!this.state.isPlaying) this.showBeatsAtTick(e.currentTick);
     });
 
     api.activeBeatsChanged.on((e) => {
-      for (const l of this.beatListeners) l(e.activeBeats);
+      this.emitActiveBeats(e.activeBeats);
     });
 
     api.beatMouseDown.on((beat) => {
@@ -453,6 +475,19 @@ export class TabPlayer {
         pickingLoop: next.pendingStart !== null,
       });
     });
+  }
+
+  /** Emits the beats at `tick` (all tracks) if they differ from the current ones. */
+  private showBeatsAtTick(tick: number): void {
+    const cache = this.api.tickCache;
+    const score = this.score;
+    if (!cache || !score) return;
+    const allTracks = new Set(score.tracks.map((t) => t.index));
+    const found = cache.findBeat(allTracks, tick);
+    const beats = found ? found.beatLookup.highlightedBeats.map((h) => h.beat) : [];
+    const same =
+      beats.length === this.activeBeats.length && beats.every((b, i) => b === this.activeBeats[i]);
+    if (!same) this.emitActiveBeats(beats);
   }
 
   private refreshBarTicks(): void {
