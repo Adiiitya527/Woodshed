@@ -151,3 +151,50 @@
   font-weight: 700;
   fill: #fff;
 }
+
+/* ---- drum pads ---- */
+
+.drum-pads-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.drum-pads {
+  display: grid;
+  grid-template-columns: repeat(4, 6.5rem);
+  gap: 0.5rem;
+}
+
+.drum-pad {
+  height: 4.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  border-radius: 8px;
+  touch-action: manipulation;
+  user-select: none;
+  transition: background-color 80ms;
+}
+
+.drum-pad.lit {
+  background: var(--accent);
+  color: #fff;
+}
+
+.drum-pad-name {
+  font-weight: 600;
+}
+
+.drum-pad kbd {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+.drum-pads-note {
+  margin: 0;
+  font-size: 0.85rem;
+}

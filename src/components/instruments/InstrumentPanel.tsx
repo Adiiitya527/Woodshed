@@ -3,11 +3,12 @@ import { midiToName } from '../../instruments/theory';
 import { defaultInstrumentTrack, type TrackInstrument } from '../../instruments/trackInstrument';
 import type { TabPlayer } from '../../player/TabPlayer';
 import { useActiveNotes } from '../../player/useActiveNotes';
+import { DrumPads } from './DrumPads';
 import { Fretboard } from './Fretboard';
 import './instruments.css';
 import { PianoKeyboard } from './PianoKeyboard';
 
-type View = 'fretboard' | 'piano' | 'hidden';
+type View = 'fretboard' | 'piano' | 'drums' | 'hidden';
 
 interface Props {
   player: TabPlayer | null;
@@ -17,10 +18,11 @@ interface Props {
 const VIEWS: { id: View; label: string }[] = [
   { id: 'fretboard', label: 'Fretboard' },
   { id: 'piano', label: 'Piano' },
+  { id: 'drums', label: 'Drums' },
   { id: 'hidden', label: 'Hide' },
 ];
 
-/** Bottom panel showing the notes of one track on a fretboard or piano. */
+/** Bottom panel: the notes of one track on a fretboard or piano, or the drum pads. */
 export function InstrumentPanel({ player, instruments }: Props) {
   const [view, setView] = useState<View>('fretboard');
   const [chosenTrack, setChosenTrack] = useState<number | null>(null);
@@ -33,7 +35,10 @@ export function InstrumentPanel({ player, instruments }: Props) {
     ? chosenTrack
     : defaultInstrumentTrack(instruments);
   const instrument = instruments.find((t) => t.trackIndex === trackIndex) ?? null;
-  const { active, upcoming } = useActiveNotes(player, view === 'hidden' ? null : trackIndex);
+  const { active, upcoming } = useActiveNotes(
+    player,
+    view === 'fretboard' || view === 'piano' ? trackIndex : null,
+  );
 
   if (instruments.length === 0) return null;
 
@@ -54,7 +59,7 @@ export function InstrumentPanel({ player, instruments }: Props) {
             </button>
           ))}
         </div>
-        {view !== 'hidden' && (
+        {(view === 'fretboard' || view === 'piano') && (
           <>
             <label className="toggle">
               Track
@@ -100,7 +105,10 @@ export function InstrumentPanel({ player, instruments }: Props) {
 
       {view !== 'hidden' && (
         <div className="instrument-body">
-          {!instrument && <p className="muted">This file has no pitched tracks to show.</p>}
+          {view === 'drums' && <DrumPads />}
+          {!instrument && view !== 'drums' && (
+            <p className="muted">This file has no pitched tracks to show.</p>
+          )}
           {instrument && view === 'fretboard' && !instrument.isStringed && (
             <p className="muted">
               “{instrument.name}” has no strings. Use the piano view or pick another track.

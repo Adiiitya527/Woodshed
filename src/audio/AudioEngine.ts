@@ -49,5 +49,5 @@ export class AudioEngine<Ctx extends AudioContextLike = AudioContext> {
   }
 }
 
-/** App-wide instance. Not used by stage 1 (alphaTab has its own context). */
+/** App-wide instance, used by the drum pads (alphaTab has its own context). */
 export const audioEngine = new AudioEngine(() => new AudioContext({ latencyHint: 'interactive' }));
