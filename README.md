@@ -2,7 +2,7 @@
 
 A browser-based guitar practice room. Load a tab, play it back with the current note highlighted, slow it down and loop the hard bits. Everything runs in the browser: no backend, no accounts.
 
-Stage 1 (this version) is the **tab player**. Later stages add instruments and microphone feedback (see [TODO](#todo-later-stages)).
+Done so far: stage 1, the **tab player**, and stage 2, a **fretboard and piano** that show the notes being played. Later stages add drums, backing tracks and microphone feedback (see [TODO](#todo-later-stages)).
 
 ## Running it
 
@@ -35,6 +35,7 @@ Open http://localhost:5173. The bundled sample loads automatically.
 - **Auto-scroll:** the view follows the cursor; untick to turn it off.
 - **Tracks:** each track has show/hide in the notation, mute (M), solo (S) and volume.
 - **Metronome** and **Count-in** (one bar of clicks before playback starts).
+- **Fretboard and piano** (panel under the tab): choose **Fretboard**, **Piano** or **Hide**, and pick a track. The notes sounding now are filled in; the next beat's notes are shown as dashed outlines on the fretboard or a light tint on the piano, so you can see where your hand goes next. Tied notes are dimmer and dead notes show as ✕. When paused or stopped, the panel shows the notes at the cursor, so you can drag the seek slider through a passage and read the fingering. Options: **Note names** on the markers, and **Left-handed** (mirrored fretboard). The fretboard uses the track's own tuning and capo (bass, 7-string, drop tunings). Drum tracks aren't listed.
 
 ## Manual test checklist
 
@@ -51,6 +52,10 @@ Audio and rendering are checked by hand. Automated tests cover the logic that do
 9. Tick **Metronome**: a click plays on each beat. Tick **Count-in**, then Stop and Play: one bar of clicks plays first.
 10. Untick **Standard notation**: tab only. Tick it again.
 11. Drop one of your own `.gp`/`.gp5`/MusicXML files on the page: it loads and plays. Drop a non-tab file (e.g. a `.txt`): a red error bar appears and the previous score stays.
+12. **Fretboard:** before playing, the open A string (first note) is marked. Play: the marker follows the notes you hear, with a dashed outline on the next note. Watch whether the marker changes **with** the sound or noticeably before or after it, and tell me if it's off.
+13. Stop, then drag the seek slider to the outro (about 0:22): the fretboard shows an Am chord shape (x02210) and dashed outlines for the F chord after it.
+14. Tick **Left-handed**: the nut moves to the right. Switch **Track** to Bass: 4 strings, tuning E1 A1 D2 G2.
+15. Click **Piano**: the same notes light up on the keys (Am = A2 E3 A3 C4 E4). **Hide** collapses the panel.
 
 ## Known issues and limits
 
@@ -60,6 +65,9 @@ Audio and rendering are checked by hand. Automated tests cover the logic that do
 - **Track volume** goes from 0 to 100% of the track's own level; it can't boost.
 - On first load the view scrolls to the first bar, so a long score title may be cut off. The title is always shown in the header.
 - Mute, solo, metronome and the audible result of speed changes were checked by their state and timing in headless Chrome, not by listening. Do steps 8–9 by ear.
+- **The fretboard shows beats, not ringing strings.** alphaTab reports which beats are playing, so with let-ring or overlapping notes only the current beat is marked, even if earlier notes are still ringing.
+- Bends and slides are marked at the fret where the note starts.
+- Only one track at a time on the fretboard or piano.
 
 ## Project layout
 
@@ -73,11 +81,21 @@ src/
     loop.ts, speed.ts      pure logic: bar range validation, bar to tick, speed clamping
     fileLoad.ts            parse a file with readable errors
     format.ts              m:ss formatting
+    useActiveNotes.ts      React hook: notes sounding now and next on one track
+  instruments/             pure logic for the fretboard and piano (no React)
+    activeNotes.ts         alphaTab beats → plain ActiveNote {midi, string, fret, tied, dead}
+    trackInstrument.ts     per-track tuning, capo, highest fret, pitch range
+    fretboardLayout.ts     fret spacing, string and marker positions
+    pianoLayout.ts         white and black key positions
+    theory.ts              note names, black keys, octave ranges
   components/              small presentational components
+    instruments/           Fretboard, PianoKeyboard and the InstrumentPanel around them
   App.tsx                  page layout and wiring
 ```
 
-`TabPlayer` exposes `subscribe()`/`getState()` for UI and `onActiveBeats()` for the beats currently sounding. That event is the hook for the fretboard and mic feedback later.
+`TabPlayer` exposes `subscribe()`/`getState()` for UI and `onActiveBeats()`/`getActiveBeats()` for the beats sounding at the cursor. `activeNotes.ts` turns those into plain `ActiveNote`s; the mic feedback stage can compare what it hears against the same data.
+
+Note on string numbers: in alphaTab's score model **string 1 is the lowest string**, but in alphaTex string 1 is the highest (`0.5` is the open A string, which becomes string 2 in the model). Everything in `src/instruments/` uses the model's numbering.
 
 ## Audio notes (latency and timing)
 
@@ -90,6 +108,7 @@ What I learned in stage 1:
 - **Times are scaled by speed:** `currentTime`/`endTime`/`timePosition` are real playback milliseconds at the current speed (a 26 s song lasts 53 s at 50%). Use ticks or bars for "where in the score". Speed changes keep pitch because the synth re-times MIDI rather than resampling audio.
 - **For mic feedback later:** compare what was played to the beats alphaTab reports, and account for alphaTab's output latency plus the mic's input latency. alphaTab's context isn't exposed through its API, so its `outputLatency` can't be read directly; plan on a calibration step (play a click, record it).
 - **Tone.js isn't needed:** alphaTab already does synthesis, scheduling, speed and metronome.
+- **Note highlighting (stage 2):** alphaTab's `activeBeatsChanged` event comes from the same position updates as the cursor. In headless Chrome the highlighted note matched the playback position every time I sampled it (eighth notes at 90 bpm, 333 ms apart). Whether that matches what you **hear** depends on alphaTab's output latency, which I couldn't measure without listening (checklist step 12). The event only fires during playback; when paused or stopped, `TabPlayer` looks up the beats at the cursor with `tickCache.findBeat(...).beatLookup.highlightedBeats`.
 
 ## Decisions
 
@@ -112,7 +131,6 @@ What I learned in stage 1:
 
 ## TODO (later stages)
 
-- **Fretboard and piano:** subscribe to `TabPlayer.onActiveBeats()` and light up the notes being played (fret/string are on each `Note`).
 - **Drum pads and backing tracks:** use `AudioEngine`. Decide between our own scheduling (synced from alphaTab's position events) and alphaTab's synth or external-media mode (see Audio notes).
 - **Mic pitch detection and per-note feedback:** `getUserMedia` into `AudioEngine`'s context, latency calibration, then mark hit or missed notes on the tab (alphaTab's `boundsLookup` gives note positions).
 - **Weak-bar looping:** collect per-bar accuracy from mic feedback, then call `TabPlayer.setLoop()` on the weakest bars automatically.
@@ -123,3 +141,9 @@ What I learned in stage 1:
   - Keyboard shortcuts for loop and speed.
   - Loop by repeat pass for songs with repeat signs.
   - Show the loop shading on single-beat bars.
+- Smaller ideas from stage 2:
+  - Click a fret or key to hear it: a small plucked-string synth in `AudioEngine` (no new dependency; won't match alphaTab's SoundFont).
+  - Show all tracks at once in different colours.
+  - Keep let-ring notes marked until they stop sounding.
+  - Show chord names and finger numbers when the file has them.
+  - Remember the panel's view, track and options between visits.
