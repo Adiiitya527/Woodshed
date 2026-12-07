@@ -198,3 +198,93 @@
   margin: 0;
   font-size: 0.85rem;
 }
+
+/* ---- tuner ---- */
+
+.tuner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 18rem;
+}
+
+.tuner-off {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tuner-off p {
+  margin: 0;
+}
+
+.tuner-note {
+  font-size: 2.2rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tuner-note.in-tune {
+  color: #2e7d32;
+}
+
+.tuner-meter {
+  position: relative;
+  width: 18rem;
+  height: 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fbfaf8;
+}
+
+.tuner-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--muted);
+}
+
+.tuner-needle {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: left 60ms linear;
+}
+
+.tuner-needle.in-tune {
+  background: #2e7d32;
+}
+
+.tuner-detail {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tuner-level {
+  width: 18rem;
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.tuner-level > div {
+  height: 100%;
+  background: #7a9a6a;
+}
+
+.mic-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}

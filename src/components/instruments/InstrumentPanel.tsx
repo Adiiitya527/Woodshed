@@ -7,8 +7,9 @@ import { DrumPads } from './DrumPads';
 import { Fretboard } from './Fretboard';
 import './instruments.css';
 import { PianoKeyboard } from './PianoKeyboard';
+import { Tuner } from './Tuner';
 
-type View = 'fretboard' | 'piano' | 'drums' | 'hidden';
+type View = 'fretboard' | 'piano' | 'drums' | 'tuner' | 'hidden';
 
 interface Props {
   player: TabPlayer | null;
@@ -19,10 +20,11 @@ const VIEWS: { id: View; label: string }[] = [
   { id: 'fretboard', label: 'Fretboard' },
   { id: 'piano', label: 'Piano' },
   { id: 'drums', label: 'Drums' },
+  { id: 'tuner', label: 'Tuner' },
   { id: 'hidden', label: 'Hide' },
 ];
 
-/** Bottom panel: the notes of one track on a fretboard or piano, or the drum pads. */
+/** Bottom panel: the notes of one track on a fretboard or piano, the drum pads, or a tuner. */
 export function InstrumentPanel({ player, instruments }: Props) {
   const [view, setView] = useState<View>('fretboard');
   const [chosenTrack, setChosenTrack] = useState<number | null>(null);
@@ -106,7 +108,8 @@ export function InstrumentPanel({ player, instruments }: Props) {
       {view !== 'hidden' && (
         <div className="instrument-body">
           {view === 'drums' && <DrumPads />}
-          {!instrument && view !== 'drums' && (
+          {view === 'tuner' && <Tuner />}
+          {!instrument && (view === 'fretboard' || view === 'piano') && (
             <p className="muted">This file has no pitched tracks to show.</p>
           )}
           {instrument && view === 'fretboard' && !instrument.isStringed && (
