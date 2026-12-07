@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import './App.css';
 import { FileControls } from './components/FileControls';
 import { FileDropTarget } from './components/FileDropTarget';
+import { InstrumentPanel } from './components/instruments/InstrumentPanel';
 import { LoopControl } from './components/LoopControl';
 import { SpeedControl } from './components/SpeedControl';
 import { TrackMixer } from './components/TrackMixer';
@@ -139,6 +140,7 @@ export default function App() {
           </aside>
         )}
       </main>
+      <InstrumentPanel player={player} instruments={state.instruments} />
     </FileDropTarget>
   );
 }

@@ -1,0 +1,153 @@
+.instrument-panel {
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.instrument-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.25rem;
+  padding: 0.35rem 1rem;
+}
+
+.instrument-panel:not(.collapsed) .instrument-header {
+  border-bottom: 1px solid var(--border);
+}
+
+.segmented {
+  display: inline-flex;
+}
+
+.segmented button {
+  border-radius: 0;
+}
+
+.segmented button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.segmented button:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.segmented button + button {
+  margin-left: -1px;
+}
+
+.instrument-body {
+  padding: 0.5rem 1rem 0.6rem;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+}
+
+/* ---- fretboard ---- */
+
+.fretboard {
+  width: 100%;
+  max-width: 1200px;
+  height: auto;
+  overflow: visible;
+}
+
+.fretboard .neck {
+  fill: #e9dcc5;
+}
+
+.fretboard .inlay {
+  fill: #c9b593;
+}
+
+.fretboard .fret {
+  stroke: #9a9a9a;
+  stroke-width: 2;
+}
+
+.fretboard .nut {
+  stroke: #3d3a35;
+  stroke-width: 5;
+}
+
+.fretboard .string {
+  stroke: #6b6458;
+}
+
+.fretboard .fret-number {
+  font-size: 11px;
+  fill: var(--muted);
+  text-anchor: middle;
+}
+
+.fretboard .marker circle {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+.fretboard .marker.tied circle {
+  opacity: 0.5;
+}
+
+.fretboard .marker text {
+  font-size: 9px;
+  font-weight: 700;
+  fill: #fff;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.fretboard .marker.upcoming {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+  opacity: 0.7;
+}
+
+.fretboard .marker-dead {
+  font-size: 15px;
+  font-weight: 700;
+  fill: var(--error);
+  text-anchor: middle;
+}
+
+/* ---- piano ---- */
+
+.piano {
+  flex: none;
+}
+
+.piano .key.white {
+  fill: #fff;
+  stroke: #8d8a84;
+}
+
+.piano .key.black {
+  fill: #2b2926;
+  stroke: #2b2926;
+}
+
+.piano .key.upcoming {
+  fill: #f3d9cc;
+}
+
+.piano .key.black.upcoming {
+  fill: #8c5a44;
+}
+
+.piano .key.active {
+  fill: var(--accent);
+}
+
+.piano .key-name {
+  font-size: 9px;
+  fill: var(--muted);
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.piano .key-name.active {
+  font-weight: 700;
+  fill: #fff;
+}
