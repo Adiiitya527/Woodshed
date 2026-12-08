@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react';
 import './App.css';
 import { BackingDrumsControl } from './components/BackingDrumsControl';
+import { BarStrip } from './components/BarStrip';
+import { DrillControl } from './components/DrillControl';
 import { FeedbackMarks } from './components/FeedbackMarks';
 import { FileControls } from './components/FileControls';
 import { FileDropTarget } from './components/FileDropTarget';
@@ -13,6 +15,7 @@ import { TransportBar } from './components/TransportBar';
 import { ViewOptions } from './components/ViewOptions';
 import { useListenSession } from './feedback/useListenSession';
 import { useTabPlayer } from './player/useTabPlayer';
+import { useDrillSession } from './practice/useDrillSession';
 
 const SAMPLE_URL = `${import.meta.env.BASE_URL}samples/woodshed-etude.atex`;
 
@@ -21,6 +24,7 @@ export default function App() {
   const renderRef = useRef<HTMLDivElement>(null);
   const { player, state } = useTabPlayer(renderRef, scrollRef);
   const { session, listen } = useListenSession(player);
+  const { drill, drillState } = useDrillSession(player, session);
 
   const loadSample = useCallback(() => {
     void player?.loadUrl(SAMPLE_URL, 'woodshed-etude.atex');
@@ -132,6 +136,14 @@ export default function App() {
       {hasScore && (
         <div className="toolbar">
           <ListenControl session={session} listen={listen} instruments={state.instruments} />
+          <DrillControl drill={drill} state={drillState} />
+          <BarStrip
+            barCount={state.barCount}
+            session={session}
+            listen={listen}
+            drill={drillState}
+            onPickBar={(bar) => player?.setLoop(bar, bar)}
+          />
         </div>
       )}
 

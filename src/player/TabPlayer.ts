@@ -337,6 +337,12 @@ export class TabPlayer {
     this.api.timePosition = Math.max(0, Math.min(ms, this.state.endTime));
   }
 
+  /** Moves the cursor to the start of a bar (1-based). */
+  seekToBar(bar: number): void {
+    const ticks = this.barTicks[bar - 1];
+    if (ticks) this.api.tickPosition = ticks.start;
+  }
+
   setSpeed(value: number): void {
     const speed = clampSpeed(value);
     this.api.playbackSpeed = speed;

@@ -276,3 +276,53 @@ button.small {
   color: var(--error);
   white-space: nowrap;
 }
+
+/* ---- weak-bar drill ---- */
+
+.drill-status {
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  flex-basis: 100%;
+}
+
+.bar-strip .bar-cell {
+  min-width: 1.9rem;
+  padding: 0.05rem 0.2rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  border-radius: 3px;
+}
+
+.bar-cell.good {
+  background: #c8e6c9;
+  border-color: #81c784;
+}
+
+.bar-cell.ok {
+  background: #fff3c4;
+  border-color: #e6c84f;
+}
+
+.bar-cell.weak {
+  background: #f8cfcc;
+  border-color: #e57373;
+}
+
+.bar-cell.none {
+  color: var(--muted);
+}
+
+.bar-cell.drilling {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  font-weight: 700;
+}
+
+.bar-cell.done::after {
+  content: ' ✓';
+}
