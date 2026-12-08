@@ -2,7 +2,7 @@
 
 A browser-based guitar practice room. Load a tab, play it back with the current note highlighted, slow it down and loop the hard bits. Everything runs in the browser: no backend, no accounts.
 
-Done so far: stage 1, the **tab player**; stage 2, a **fretboard and piano** that show the notes being played; stage 3, **backing drums and drum pads**; and stage 4, **microphone feedback** that marks each note you play as hit, wrong or missed. Next is looping your weakest bars automatically (see [TODO](#todo-later-stages)).
+Done so far: stage 1, the **tab player**; stage 2, a **fretboard and piano** that show the notes being played; stage 3, **backing drums and drum pads**; stage 4, **microphone feedback** that marks each note you play as hit, wrong or missed; and stage 5, a **weak-bar drill** that loops the bars you play worst and speeds them up as you get them clean. Ideas for later are in the [TODO](#todo-later-stages).
 
 ## Running it
 
@@ -41,6 +41,12 @@ Open http://localhost:5173. The bundled sample loads automatically.
 - **Mic feedback (Listen):** press **Mic on** in the **Listen** bar, pick the **Track** you're playing, and play along. Each single note you play is marked on the tab: green ring = hit, red ring = wrong note (the note heard is shown above it), dashed grey ring = missed. The bar shows the running score ("42 / 50 hit (84%)"), and **Clear** wipes it. Works at any speed and inside loops; each loop pass is scored again. Chords aren't scored (hover the score to see how many were left out). Audio stays in the browser; nothing is recorded or sent.
 - **Latency:** the delay between the song and your playing reaching the app (speakers, mic, detection). Default 80 ms. After a dozen or so notes, if you're consistently early or late, a **Use … ms** button appears with a measured value: press it.
 - **Tuner** (bottom panel): note name, cents sharp or flat, Hz and an input level meter. Uses the same mic. Handy to check the mic hears you before using Listen.
+- **Bar strip** (under the Listen bar, once something is scored): one cell per bar, coloured by your hit rate over that bar's last 3 complete passes. Green is 90% or more, yellow 70–89%, red below 70%, grey not scored yet. Hover for the numbers; click a cell to loop that bar.
+- **Drill weak bars:** loops your weakest bar (plus a weak neighbour, up to 2 bars) at 70% speed and starts playing (turning the mic on if needed).
+  - Each loop pass is scored. 2 clean passes in a row (90%+) raise the speed by 10%. A pass under 50% lowers it by 10%, down to 40%.
+  - 2 clean passes at 100% mark the bars done (✓ in the strip), and the drill moves on to the next weak bars.
+  - When none are left: "All bars at target 🎉", playback pauses, and your previous loop and speed come back. **Stop drill** restores them at any time.
+  - The status line shows the bars, speed, last pass and clean count.
 
 ## Manual test checklist
 
@@ -71,6 +77,12 @@ Audio and rendering are checked by hand. Automated tests cover the logic that do
 23. If almost everything is red or grey even though you played right, wait for the **Use … ms** button and press it, then play again. Tell me the latency it settled on and whether marks then match what you played.
 24. Loop bars 5–6 (the Riff, with hammer-ons) and play it a few times: each pass is scored again and the marks show your latest attempt.
 25. Turn the mic off: the button says **Mic off** and the browser's mic indicator goes away.
+26. **Drill (headphones, mic on):** press **Drill weak bars** before playing anything: a message asks you to play the song with Listen on first.
+27. Play the whole etude with Listen on, missing a few notes in one or two bars on purpose. The bar strip appears; those bars are yellow or red.
+28. Press **Drill weak bars**: the loop fields show those bars, speed drops to 70% and playback starts. Play them cleanly twice: speed goes to 80%. Fluff a pass badly (under half the notes): speed drops 10%.
+29. Keep going until 100%, then two clean passes: the bars get a ✓ and the drill moves to the next weak bars, or finishes with "All bars at target 🎉".
+30. Start a drill with your own loop set and the speed at 75%, then press **Stop drill**: your loop and 75% come back.
+31. Click a cell in the bar strip: that bar is looped.
 
 ## Known issues and limits
 
@@ -97,6 +109,13 @@ Audio and rendering are checked by hand. Automated tests cover the logic that do
 - **Fast passages:** notes closer than about 100 ms (sixteenths above ~150 bpm) may merge.
 - **Results reset** when you load a file, change the backing drums (the MIDI is rebuilt) or switch the scored track.
 - Mic feedback was checked in headless Chrome with a fake microphone playing generated plucked notes (WAV files of the etude with a deliberate wrong note and a gap), not a real guitar. The latency suggestion found the fake mic's offset. Steps 21–25 need a real guitar.
+- **The drill needs data first:** play through with Listen on. A bar needs at least 4 scored notes over its recent passes to be judged, so bars of long notes or only chords are never drilled.
+- **Only complete passes count.** A bar you started or stopped in the middle of isn't scored for the strip or the drill. A pickup into the loop doesn't count either.
+- The speed changes a little after a pass ends (judging runs ~¼ s behind, plus your latency setting), so the first notes of the next pass play at the old speed.
+- **Changing the song stops the drill.** Loading a file or changing the backing drums rebuilds the MIDI and resets the results.
+- **Accuracy is forgotten when you reload the page.**
+- Weak bars are picked by hit rate only: timing (early or late) isn't considered.
+- The drill was checked in headless Chrome with a scripted fake mic. A run-through with mistakes made bars 1–2 weak; the drill looped them at 70%, two clean passes raised it to 80%, and Stop drill restored the loop and speed. Moving on to the next bars and finishing are covered by unit tests.
 
 ## Project layout
 
@@ -118,6 +137,11 @@ src/
     tickClock.ts           wall-clock time → playback tick, split at loops, seeks and pauses
     scoring.ts             hit / wrong / missed per note, per-bar stats, latency suggestion
     ListenSession.ts       ties mic, player, clock and scorer together
+  practice/                the weak-bar drill (no React UI)
+    weakBars.ts            bar accuracy from recent passes; which bars to drill
+    DrillCoach.ts          the drill as a state machine: speed up, slow down, move on
+    loopPasses.ts          bar passes → complete loop passes
+    DrillSession.ts        runs the drill on the player: loop, speed, restore
   backing/                 pure logic for the generated drum track (no React)
     grooves.ts             the grooves, plus patterns for other meters and pickup bars
     drumTrack.ts           builds an alphaTex drum track for a score and attaches it
@@ -137,10 +161,11 @@ src/
   components/              small presentational components
     instruments/           Fretboard, PianoKeyboard, DrumPads, Tuner and the InstrumentPanel around them
     ListenControl.tsx      the Listen bar; FeedbackMarks.tsx draws the rings over the tab
+    DrillControl.tsx       Drill weak bars / Stop drill and the status line; BarStrip.tsx the bar cells
   App.tsx                  page layout and wiring
 ```
 
-`TabPlayer` exposes `subscribe()`/`getState()` for UI and `onActiveBeats()`/`getActiveBeats()` for the beats sounding at the cursor. `activeNotes.ts` turns those into plain `ActiveNote`s. For mic feedback, `onPlayingPosition()`, `getPlayedBars()` and `noteRect()` give the position clock, the bar order with repeats, and where each note is drawn. `Scorer.bars` keeps attempts and hits per bar for the next stage.
+`TabPlayer` exposes `subscribe()`/`getState()` for UI and `onActiveBeats()`/`getActiveBeats()` for the beats sounding at the cursor. `activeNotes.ts` turns those into plain `ActiveNote`s. For mic feedback, `onPlayingPosition()`, `getPlayedBars()` and `noteRect()` give the position clock, the bar order with repeats, and where each note is drawn. `Scorer.recentPasses` keeps each bar's last 3 complete passes, which is what the bar strip and the drill read.
 
 Note on string numbers: in alphaTab's score model **string 1 is the lowest string**, but in alphaTex string 1 is the highest (`0.5` is the open A string, which becomes string 2 in the model). Everything in `src/instruments/` uses the model's numbering.
 
@@ -171,6 +196,7 @@ What I learned in stage 1:
 - **TypeScript is pinned to 6.0** because typescript-eslint doesn't support the TypeScript 7 native compiler yet.
 - **Pitch detection is written here (YIN, about 80 lines)** instead of adding a library such as pitchy: it's small, well documented, and easy to test against generated tones.
 - **Exact-pitch matching, chords skipped** (stage 4 defaults): stricter but honest; the detector can't check chords.
+- **Drill defaults (stage 5):** weak = under 90% over a bar's last 3 passes; start at 70%, +10% after 2 clean passes, move on at 100%; loop the weakest bar plus a weak neighbour. The drill logic is pure (`DrillCoach`) so the numbers are easy to change and test.
 - **Backing drums are generated, not recorded:** no audio files to licence, and they follow any song's bars and tempo. The drum pads are synthesised for the same reason (no sample kit to licence).
 - Dependencies: `@coderline/alphatab` (runtime) and `@coderline/alphatab-vite` (bundler plugin). Everything else is dev tooling: ESLint, Prettier, Vitest.
 
@@ -187,10 +213,9 @@ What I learned in stage 1:
 
 ## TODO (later stages)
 
-- **Weak-bar looping:** collect per-bar accuracy from mic feedback, then call `TabPlayer.setLoop()` on the weakest bars automatically.
 - Smaller ideas from stage 1:
   - Remember speed, loop and the last file between visits (localStorage).
-  - Speed trainer: raise the speed a step after each clean loop.
+  - Speed trainer for any loop, not only the drill (the drill's `DrillCoach` could drive it).
   - Parse large files in a worker.
   - Keyboard shortcuts for loop and speed.
   - Loop by repeat pass for songs with repeat signs.
@@ -215,3 +240,10 @@ What I learned in stage 1:
   - A summary after a run (best and worst bars).
   - Option to accept wrong-octave notes.
   - A click-based latency calibration as an alternative to measuring from your playing.
+- Smaller ideas from stage 5:
+  - Save bar accuracy per file between visits (localStorage, keyed by title and bar count).
+  - Settings for the drill: target %, start speed, step, passes needed.
+  - Count timing in bar accuracy (a bar played right but late is still weak).
+  - Include a run-up (the bar before) in the loop without scoring it.
+  - Change speed exactly at the loop point instead of a little after.
+  - A practice log: which bars were drilled, how long, final speed.
