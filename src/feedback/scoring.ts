@@ -26,6 +26,18 @@ export interface BarStats {
   hits: number;
 }
 
+/** One complete play-through of one bar: every scored note in it was judged. */
+export interface BarPass {
+  barIndex: number;
+  attempts: number;
+  hits: number;
+  /** Increases with every reset() (each loop pass, seek or restart). */
+  passId: number;
+}
+
+/** Complete passes kept per bar (the most recent). */
+export const RECENT_PASSES = 3;
+
 export interface Scored {
   note: ExpectedNote;
   verdict: Verdict;
@@ -52,17 +64,35 @@ export class Scorer {
   private next: number;
   private pending = new Map<string, Pending>();
   private offsets: number[] = [];
+  /** Scored notes per bar (the same in every pass), to tell complete passes from partial ones. */
+  private readonly notesPerBar = new Map<number, number>();
+  private passId = 0;
+  /** The bar pass being judged right now, and which playback occurrence of the bar it is. */
+  private open: BarPass | null = null;
+  private openOccurrence = '';
+  private completed: BarPass[] = [];
 
   /** Latest verdict per alphaTab note id (what the tab shows). */
   readonly latest = new Map<number, Verdict>();
   /** Accumulated per master bar, over every pass (for weak-bar looping). */
   readonly bars = new Map<number, BarStats>();
   readonly totals = { scored: 0, hits: 0 };
+  /** The last RECENT_PASSES complete passes of each bar, oldest first. */
+  readonly recentPasses = new Map<number, BarPass[]>();
 
   constructor(notes: readonly ExpectedNote[], windowMs = HIT_WINDOW_MS) {
     this.notes = notes;
     this.windowMs = windowMs;
     this.next = notes.length;
+    // Count one pass's notes per bar: notes of the first occurrence of each bar.
+    const firstPass = new Map<number, string>();
+    for (const n of notes) {
+      const pass = n.key.split(':')[0]!;
+      if (!firstPass.has(n.barIndex)) firstPass.set(n.barIndex, pass);
+      if (firstPass.get(n.barIndex) === pass) {
+        this.notesPerBar.set(n.barIndex, (this.notesPerBar.get(n.barIndex) ?? 0) + 1);
+      }
+    }
   }
 
   /**
@@ -70,6 +100,8 @@ export class Scorer {
    * Played notes must be added in playback order, after the reset for their pass.
    */
   reset(tick: number): void {
+    this.closeBar();
+    this.passId++;
     this.pending.clear();
     this.next = this.notes.findIndex((n) => n.tick >= tick);
     if (this.next < 0) this.next = this.notes.length;
@@ -77,6 +109,7 @@ export class Scorer {
 
   /** Stops scoring without judging the notes still open (mic turned off). */
   pause(): void {
+    this.closeBar();
     this.pending.clear();
     this.next = this.notes.length;
   }
@@ -152,6 +185,14 @@ export class Scorer {
       bar.attempts++;
       if (verdict.result === 'hit') bar.hits++;
       this.bars.set(note.barIndex, bar);
+      const occurrence = note.key.split(':')[0]!;
+      if (this.open?.barIndex !== note.barIndex || this.openOccurrence !== occurrence) {
+        this.closeBar();
+        this.openOccurrence = occurrence;
+        this.open = { barIndex: note.barIndex, attempts: 0, hits: 0, passId: this.passId };
+      }
+      this.open.attempts++;
+      if (verdict.result === 'hit') this.open.hits++;
       this.totals.scored++;
       if (verdict.result === 'hit') this.totals.hits++;
       scored.push({ note, verdict });
@@ -180,10 +221,35 @@ export class Scorer {
     this.offsets = [];
   }
 
+  /**
+   * Bar passes completed since the last call, in order. A bar counts once all
+   * its notes were judged in one pass (not when you started or stopped inside it).
+   */
+  takeCompletedPasses(): BarPass[] {
+    const done = this.completed;
+    this.completed = [];
+    return done;
+  }
+
+  /** Ends the bar being judged; keeps it if every one of its notes was judged. */
+  private closeBar(): void {
+    const open = this.open;
+    this.open = null;
+    if (!open || open.attempts !== this.notesPerBar.get(open.barIndex)) return;
+    const list = this.recentPasses.get(open.barIndex) ?? [];
+    list.push(open);
+    if (list.length > RECENT_PASSES) list.shift();
+    this.recentPasses.set(open.barIndex, list);
+    this.completed.push(open);
+  }
+
   /** Forgets all results (the "Clear" button). Keeps listening position. */
   clearResults(): void {
     this.latest.clear();
     this.bars.clear();
+    this.recentPasses.clear();
+    this.completed = [];
+    this.open = null;
     this.totals.scored = 0;
     this.totals.hits = 0;
     this.offsets = [];

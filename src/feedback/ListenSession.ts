@@ -13,7 +13,7 @@ import { OnsetTracker } from '../pitch/onsets';
 import { nearestNote } from '../pitch/yin';
 import type { TabPlayer } from '../player/TabPlayer';
 import { expectedNotes } from './expectedNotes';
-import { HIT_WINDOW_MS, Scorer, type PlayedNote, type Verdict } from './scoring';
+import { HIT_WINDOW_MS, Scorer, type BarPass, type PlayedNote, type Verdict } from './scoring';
 import { TickClock } from './tickClock';
 
 export interface ListenState {
@@ -36,8 +36,8 @@ export const DEFAULT_LATENCY_MS = 80;
 /** Detection lag after a note starts (stable pitch frames), ms. */
 const DETECTION_LAG_MS = 80;
 const JUDGE_DELAY_MS = HIT_WINDOW_MS + DETECTION_LAG_MS + 50;
-/** A segment's first position update can come this long after its real start, ms. */
-const SEGMENT_SLACK_MS = 50;
+/** A segment's first position update can be this far past its real start (a 32nd note). */
+const SEGMENT_SLACK_TICKS = 120;
 /** Don't suggest a change smaller than this, ms. */
 const SUGGEST_THRESHOLD_MS = 20;
 
@@ -53,6 +53,7 @@ export class ListenSession {
     version: 0,
   };
   private readonly listeners = new Set<() => void>();
+  private readonly passListeners = new Set<(passes: BarPass[]) => void>();
   private offs: (() => void)[] = [];
   private readonly clock = new TickClock();
   private onsets = new OnsetTracker();
@@ -102,6 +103,17 @@ export class ListenSession {
     return () => this.listeners.delete(listener);
   };
 
+  /** Bars whose notes were all judged in one pass (in order), as they complete. */
+  onBarPasses(listener: (passes: BarPass[]) => void): () => void {
+    this.passListeners.add(listener);
+    return () => this.passListeners.delete(listener);
+  }
+
+  /** The last few complete passes of each bar (for bar accuracy). */
+  getRecentPasses(): ReadonlyMap<number, readonly BarPass[]> {
+    return this.scorer?.recentPasses ?? new Map();
+  }
+
   /** Latest verdict per alphaTab note id. */
   getVerdicts(): ReadonlyMap<number, Verdict> {
     return this.scorer?.latest ?? new Map();
@@ -130,6 +142,7 @@ export class ListenSession {
 
   clearResults(): void {
     this.scorer?.clearResults();
+    this.scorer?.takeCompletedPasses();
     this.setState({
       scored: 0,
       hits: 0,
@@ -177,6 +190,7 @@ export class ListenSession {
 
   private stopJudging(): void {
     this.scorer?.pause();
+    if (this.scorer) this.emitPasses(this.scorer);
     this.judging = null;
     this.listeningSince = null;
     this.queued = [];
@@ -212,10 +226,10 @@ export class ListenSession {
       const range = this.clock.segmentRange(now.segment);
       // Score the whole segment, unless the song was already playing when the mic came on.
       const fromStart = range && range.startedAt >= (this.listeningSince ?? Infinity) - 50;
-      // alphaTab's first position update comes a few ms after the jump target,
-      // so start a little earlier to include a note right on it.
-      const slack = SEGMENT_SLACK_MS * now.ticksPerMs;
-      scorer.reset(fromStart ? Math.max(0, range.start - slack) : now.tick);
+      // alphaTab's first position update comes a little after the jump target,
+      // so start a little earlier to include a note right on it. (A fixed amount:
+      // the measured speed is unreliable while playback is starting up.)
+      scorer.reset(fromStart ? Math.max(0, range.start - SEGMENT_SLACK_TICKS) : now.tick);
       this.judging = now.segment;
       for (const q of this.queued) if (q.segment === now.segment) scorer.addPlayed(q.played);
       this.queued = this.queued.filter((q) => q.segment > now.segment);
@@ -229,6 +243,12 @@ export class ListenSession {
     }
 
     if (scorer.totals.scored !== before) this.publishResults(scorer);
+    this.emitPasses(scorer);
+  }
+
+  private emitPasses(scorer: Scorer): void {
+    const passes = scorer.takeCompletedPasses();
+    if (passes.length) this.passListeners.forEach((l) => l(passes));
   }
 
   private finishSegment(segment: number): void {

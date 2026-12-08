@@ -136,3 +136,62 @@ describe('latency suggestion', () => {
     expect(s.medianOffsetMs()).toBeNull();
   });
 });
+
+describe('bar passes', () => {
+  /** Two bars of 4 eighths (bar length 1920 ticks here, to keep it short). */
+  function twoBars(): ExpectedNote[] {
+    return [45, 52, 57, 60, 64, 60, 57, 52].map((midi, i) => ({
+      key: `0:${i}`,
+      noteId: i,
+      barIndex: i < 4 ? 0 : 1,
+      tick: i * EIGHTH,
+      midi,
+    }));
+  }
+
+  it('reports each bar once all its notes are judged, with hits', () => {
+    const s = new Scorer(twoBars());
+    s.reset(0);
+    s.addPlayed({ tick: 0, midi: 45, ticksPerMs: TPM });
+    s.addPlayed({ tick: EIGHTH, midi: 52, ticksPerMs: TPM });
+    s.addPlayed({ tick: 4 * EIGHTH, midi: 64, ticksPerMs: TPM });
+    s.advance(5 * EIGHTH, TPM); // bar 0 done, bar 1 started
+    expect(s.takeCompletedPasses()).toEqual([{ barIndex: 0, attempts: 4, hits: 2, passId: 1 }]);
+    s.finish(8 * EIGHTH);
+    expect(s.takeCompletedPasses()).toEqual([{ barIndex: 1, attempts: 4, hits: 1, passId: 1 }]);
+    expect(s.takeCompletedPasses()).toEqual([]);
+  });
+
+  it('ignores bars started or stopped midway', () => {
+    const s = new Scorer(twoBars());
+    s.reset(2 * EIGHTH); // joined in the middle of bar 0
+    s.finish(5 * EIGHTH); // stopped in the middle of bar 1
+    expect(s.takeCompletedPasses()).toEqual([]);
+  });
+
+  it('keeps the last three complete passes per bar, and a new pass id per loop', () => {
+    const s = new Scorer(twoBars());
+    for (let pass = 0; pass < 4; pass++) {
+      s.reset(0);
+      s.finish(3 * EIGHTH);
+    }
+    const passes = s.recentPasses.get(0)!;
+    expect(passes.map((p) => p.passId)).toEqual([2, 3, 4]);
+    s.clearResults();
+    expect(s.recentPasses.size).toBe(0);
+  });
+
+  it('counts a repeated bar once per pass', () => {
+    // Bar 0 played twice (a repeat), 2 notes each time.
+    const notes: ExpectedNote[] = [
+      { key: '0:1', noteId: 1, barIndex: 0, tick: 0, midi: 45 },
+      { key: '0:2', noteId: 2, barIndex: 0, tick: EIGHTH, midi: 52 },
+      { key: '1:1', noteId: 1, barIndex: 0, tick: 4 * EIGHTH, midi: 45 },
+      { key: '1:2', noteId: 2, barIndex: 0, tick: 5 * EIGHTH, midi: 52 },
+    ];
+    const s = new Scorer(notes);
+    s.reset(0);
+    s.finish(6 * EIGHTH);
+    expect(s.takeCompletedPasses().map((p) => p.attempts)).toEqual([2, 2]);
+  });
+});
