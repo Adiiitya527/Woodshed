@@ -25,6 +25,20 @@ Open http://localhost:5173. The bundled sample loads automatically.
 | `npm run build`   | Production build into `dist/`                   |
 | `npm run preview` | Serve the production build                      |
 
+## Deployment (GitHub Pages)
+
+Live at **https://adiiitya527.github.io/Woodshed/** once Pages is turned on (below).
+
+`.github/workflows/deploy.yml` runs on every push to `main`. It installs dependencies, runs `npm run check` (so a failing test blocks the deploy), builds with `BASE_PATH=/Woodshed/`, and publishes `dist/` to GitHub Pages. You can also start it by hand from the repo's **Actions** tab ("Run workflow").
+
+One-time setup: on GitHub, open the repo's **Settings → Pages**, and under **Build and deployment → Source** choose **GitHub Actions**.
+
+- **The base path** comes from the `BASE_PATH` environment variable in `vite.config.ts` (default `/`), so `npm run dev` and plain local builds are unaffected. If the repo is renamed, the workflow picks up the new name by itself.
+- **To try the Pages build locally** (PowerShell): `$env:BASE_PATH='/Woodshed/'; npm run build; npx vite preview`, then open http://localhost:4173/Woodshed/. Close that terminal afterwards (or run `Remove-Item Env:BASE_PATH`) so later builds go back to `/`.
+- **HTTPS:** Pages serves over HTTPS, which the microphone needs. Browsers only allow the mic on HTTPS or localhost.
+- **Licences:** the deployed site includes the SONiVOX SoundFont (Apache 2.0) and the Bravura font (OFL), with their licence files. See [Licences](#licences-of-bundled-assets).
+- **Checked before the first deploy:** the production build served at `/Woodshed/` in headless Chrome. The sample loaded, sounds loaded (Play enabled), playback, seek, fretboard, pads, tuner and the Listen/drill flow all worked, with no errors.
+
 ## What works
 
 - **Loading:** open a file with **Open file…** or drag it anywhere onto the page. Supports Guitar Pro (`.gp`, `.gp3`, `.gp4`, `.gp5`, `.gpx`), MusicXML (`.xml`, `.musicxml`, `.mxl`), Capella (`.capx`) and alphaTex (`.atex`). Files that can't be parsed show an error and the current score stays loaded. For alphaTex files the error includes the line number.
